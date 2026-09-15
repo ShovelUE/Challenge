@@ -54,7 +54,7 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `create_attribute_set` | `save_path`, `parent_class`?, `attributes`? | Create Attribute Set |
+| `create_attribute_set` | `save_path`, `parent_class`?, `attributes`?, `mode`? | Create Attribute Set (`mode:"cpp"` writes .h/.cpp with `ATTRIBUTE_ACCESSORS` → `GAMEPLAYATTRIBUTE_*` macros) |
 | `add_attribute` | `asset_path`, `attribute_name`, `type`?, `default`? | Add attribute |
 | `get_attribute_set` | `asset_path` | Read attributes, defaults, clamping |
 | `set_attribute_defaults` | `asset_path`, `defaults` | Set defaults |
@@ -203,7 +203,7 @@ Wire UMG widgets to a GAS attribute on a target ASC. Widget re-renders on attrib
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `bootstrap_gas_foundation` | `save_path`, `config`? | Full bootstrap: ASC, attrs, GEs, tags |
+| `bootstrap_gas_foundation` | `project_name`, `globals_base`? | Day-one: `U<Proj>AbilitySystemGlobals` .h/.cpp, DefaultGame.ini globals class, `Content/GAS/*` folders, Build.cs modules |
 | `validate_gas_setup` | `path_filter`? | Project-wide validation |
 | `scaffold_gas_project` | `save_path`, `template`? | Scaffold complete project structure |
 | `scaffold_damage_pipeline` | `save_path`, `config`? | Damage pipeline: meta attrs, exec calc |
@@ -231,7 +231,7 @@ Wire UMG widgets to a GAS attribute on a target ASC. Widget re-renders on attrib
 1. **UK2Node_LatentAbilityCall** — AT nodes use this, NOT UK2Node_CallFunction. `add_ability_task_node` handles it; direct `blueprint_query("add_node")` needs the correct type.
 2. **GE Component Model (5.3+)** — `add_ge_component`/`set_ge_component`/`remove_ge_component` instead of legacy field setters.
 3. **IAbilitySystemInterface is C++ only** — `setup_ability_system_interface` guides to C++.
-4. **ComboGraph globals** — check `DefaultGame.ini` for `GlobalAbilityList` (auto-grants abilities).
+4. **Globals class config (UE 5.5+)** — `Config/DefaultGame.ini` `[/Script/GameplayAbilities.GameplayAbilitiesDeveloperSettings]` `AbilitySystemGlobalsClassName=/Script/<Module>.<Name>` (no `U`). Old `[/Script/GameplayAbilities.AbilitySystemGlobals]` key is deprecated + ignored. Read at module startup → editor restart. Bootstrap base: `UAbilitySystemGlobals`; `UComboGraphAbilitySystemGlobals` only when ComboGraph plugin enabled (`globals_base: auto|engine|combograph`). ComboGraph globals: check the same file for `GlobalAbilityList`.
 5. **GBA plugin** — allows BP-only attribute sets. Check before recommending C++ workflows.
 6. **Hospice accessibility** — scaffold infinite-duration GEs. Horror templates include these.
 
@@ -240,10 +240,11 @@ Wire UMG widgets to a GAS attribute on a target ASC. Widget re-renders on attrib
 ### Full Bootstrap
 ```
 gas_query({ action: "bootstrap_gas_foundation", params: {
-  save_path: "/Game/GAS",
-  config: { template: "horror_asc_player", include_damage_pipeline: true }
+  project_name: "MyGame",          // Source/MyGame + MyGame.Build.cs; class UMyGameAbilitySystemGlobals
+  globals_base: "auto"             // engine unless ComboGraph plugin enabled
 }})
 ```
+Check `checklist[].success` (ini entry is verified by reading the file back) + `warnings[]`. Then build (UBT) + restart editor, `validate_gas_setup`.
 
 ### Create GE with Modifiers
 ```

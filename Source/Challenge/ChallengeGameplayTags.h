@@ -1,0 +1,16 @@
+// Challenge — native gameplay tags shared by GAS, AI and UI code.
+
+#pragma once
+
+#include "NativeGameplayTags.h"
+
+namespace ChallengeTags
+{
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Attack_Melee);
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Damage);
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Effect_Heal);
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Dead);
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Team_Player);
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Team_Bandit);
+	CHALLENGE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(GameplayCue_Attack_Impact);
+}

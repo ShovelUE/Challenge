@@ -23,7 +23,7 @@ Never open PIE to check something Tier 1 answers. Never take a screenshot to che
 
 ## editor.run_pie_smoke — the assertion harness
 
-Async functional-test harness: loads a map (optional; omit `map` for the current level), starts PIE, advances the REAL frame loop for `duration` s sampling typed state each tick, then auto-completes. Returns `{session_id, started:true}` immediately — poll `editor.poll_pie_smoke({session_id})` for the report; `editor.stop_pie_smoke` force-ends. One session verifies many things at once — batch every assertion you have into it.
+Async functional-test harness: loads a map (optional; omit `map` for the current level; a `map` that is already open is NOT reloaded unless `force_reload:true` — a real map switch blocks the editor for the whole load, and past 30 s the proxy answers "editor busy, may still be running" instead of the result), starts PIE, advances the REAL frame loop for `duration` s sampling typed state each tick, then auto-completes. Returns `{session_id, started:true}` immediately — poll `editor.poll_pie_smoke({session_id})` for the report; `editor.stop_pie_smoke` force-ends. One session verifies many things at once — batch every assertion you have into it.
 
 ### `sample_spec` — what to sample (superset of legacy `sample_vars`)
 
@@ -74,7 +74,9 @@ Flags: `strict_specs` (unresolved required spec → `status:error`, a harness fa
 
 ### `input_events` — drive the pawn IN-session
 
-`[{at_seconds, event:"down"|"up"|"press"|"mouse_move"|"click", key?, button?, x?, y?, hold_ms?, modifiers?}]`, fired against the live PIE from the frame observer.
+`[{at_seconds, event:"down"|"up"|"press"|"mouse_move"|"click", key?, button?, x?, y?, hold_ms?, modifiers?, route?}]`, fired against the live PIE from the frame observer.
+
+Key events default `route:"auto"` = game input via the viewport client (reaches Enhanced Input even though the MCP-driven editor is backgrounded) unless the PIE viewport holds Slate focus. `route:"slate"` only for UMG key handling. An `up` releases through its `down`'s route.
 
 **Use this, not external `pie.*` calls, for "drive it then assert it reacted".** The smoke PIE starts and ends inside the session, so an outside call races the observer and a short session finishes inside a single poll.
 

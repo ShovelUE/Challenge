@@ -7,7 +7,7 @@ description: Use when simulating keyboard, mouse, or wheel input inside a runnin
 
 **14 actions** in the `pie` namespace, dispatched via `pie_query({ action, params })`. Two families.
 
-**Device input** — simulated through `FSlateApplication`. Keyboard/wheel reach widgets + gameplay. Mouse buttons split two ways: `click`/`mouse_down`/`mouse_up`/`double_click` deliver **game input only** (player controller, no UMG); `widget_click` routes through Slate so **UMG buttons fire OnClicked**. See [Clicking UMG widgets](#clicking-umg-widgets--when-pieclick-isnt-enough).
+**Device input** — keyboard: `press_key`/`key_down`/`key_up` take `route` (`auto` default): Slate focus path only if the PIE viewport holds keyboard focus (then UMG sees keys too), else **game input** via viewport client → PlayerController/Enhanced Input. MCP-driven editor is backgrounded → auto = game, and keys still move the pawn. Result reports `route`. Wheel reaches widgets + gameplay. Mouse buttons split two ways: `click`/`mouse_down`/`mouse_up`/`double_click` deliver **game input only** (player controller, no UMG); `widget_click` routes through Slate so **UMG buttons fire OnClicked**. See [Clicking UMG widgets](#clicking-umg-widgets--when-pieclick-isnt-enough).
 
 | Action | Purpose |
 |--------|---------|
@@ -111,15 +111,24 @@ pie_query({ action: "click",     params: { x: 200, y: 300, modifiers: ["Shift"] 
 | `modifiers` | array | | `[]` | Subset of `Ctrl/Shift/Alt/Cmd`. |
 | `hold_ms` | number | | `50` | Hold between Down and Up. Clamped 0–500. **Blocks the game thread**, so prefer short values. |
 | `repeats` | number | | `1` | Number of taps. Clamped 1–32. |
+| `route` | string | | `auto` | `auto` \| `game` \| `slate` — see below. |
+
+Down+Up land in the same frame (hold sleeps game thread). Fine for Enhanced Input "Pressed" triggers; for holds use `key_down`/`key_up`.
 
 ### `pie.key_down` / `pie.key_up`
 
 | Param | Type | Required | Notes |
 |-------|------|----------|-------|
 | `key` | string | ✓ | EKeys name. |
-| `modifiers` | array | | Subset of `Ctrl/Shift/Alt/Cmd`. |
+| `modifiers` | array | | Subset of `Ctrl/Shift/Alt/Cmd`. Game route sends them as separate LeftCtrl/LeftShift/LeftAlt/LeftCommand key events around the key. |
+| `route` | string | | `auto` (default) \| `game` \| `slate`. `key_up` auto = route its `key_down` used. |
 
-`key_down` doesn't auto-release. **Always pair with `key_up`** — else Slate retains key in pressed-set until user clicks away or PIE ends.
+Routes:
+- `slate` — `FSlateApplication::ProcessKeyDown/UpEvent`, follows keyboard focus. Reaches UMG + game ONLY if PIE viewport is focused. Backgrounded editor → key lands on an editor widget, game never sees it (call still "succeeds").
+- `game` — `ViewportClient->InputKey` (same path as `pie.click`) → `APlayerController::InputKey` → Enhanced Input. Works backgrounded; no UMG.
+- `auto` — `slate` iff app active && PIE viewport on user-0 focus path, else `game`.
+
+`key_down` doesn't auto-release. **Always pair with `key_up`** — else the key stays held until PIE ends.
 
 A held key can't be driven by `press_key` with a long `hold_ms`: that sleeps the game thread, so PIE doesn't advance and the pawn never moves. Hold = `key_down`, let frames pass, `key_up`.
 
@@ -259,7 +268,7 @@ pie_query({ action: "press_key", params: { key: "C", modifiers: ["Ctrl"] } })
 
 - **PIE-required error** — msg "This action requires Play-In-Editor (PIE) to be running. Start PIE, then retry." (over MCP: `isError` + that message; the `-32011` code / `error.data` are server-side only). PIE inactive → `editor_query({ action: "start_play" })` first; if paused, key events still route but a hidden window may differ; `resume_pie` if previously paused. Pre-gate via `requires_pie` in `shovel_discover`.
 - **Disabled namespace error** — `bEnablePieInput=false` in `ShovelSettings.ini`. Enable in Project Settings → Plugins → Shovel → Modules.
-- **Key has no effect** — focus issue. Try `pie_query({ action: "click", params: { x: <centre>, y: <centre> } })` to focus viewport, then re-issue. UMG-only flows: focus widget via `ui_query` first.
+- **Key has no effect** — check result `route`. `slate` + no effect → focus is elsewhere; re-issue with `route:"game"` for gameplay bindings (`pie.click` does NOT give Slate focus — it bypasses Slate). `game` + no effect → binding issue: IMC not added on the local player, or action bound to a different key; `pie.inject_input_action` bypasses keys entirely. UMG-only key flows need `route:"slate"` with a focused widget (focus via `ui_query` first).
 - **UMG button doesn't respond to `pie.click`** — by design; `pie.click` is game input only. Use `pie.widget_click` (Slate-routed), or the Python fallbacks above.
 - **`widget_click` returns `-32603` "No native OS window"** — PIE has no real OS window (docked/synthesised PIE). Run PIE in a separate window, or fall back to `run_console_command` / `python.execute_script`.
 - **`widget_click` returns success but the UMG button doesn't react** — GameOnly input mode is capturing the mouse. Show the cursor first: `pc.set_editor_property('show_mouse_cursor', True)` (see `pie.widget_click` note above). This is the #1 widget_click gotcha.

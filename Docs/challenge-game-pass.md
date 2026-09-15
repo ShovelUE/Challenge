@@ -13,7 +13,7 @@ in the approved master plan `C:\Users\Daniel\.claude\plans\read-c-users-daniel-d
 |---|---|---|---|---|---|---|---|
 | 1 | Sat 09-05 | #screenshotsaturday landscape | `L_Valley` (WP) + 2 km landscape sculpted/eroded/painted, grass, river, fog + sky | ✅ (painted layers fixed on Day 2) | 2026-09-15 | `Camp` | orbit sequence ready, not yet filmed |
 | 2 | Sun 09-06 | poll (no media) | C++ framework, Manny character, Enhanced Input, GameMode with `challenge.StartTag`, startup map | ✅ | 2026-09-15 | `Camp` | n/a (no media day) |
-| 3 | Mon 09-07 | Thread #1 | `BP_Campfire` from JSON spec + auto-layout, `verify_symbols` rejects a hallucinated call, PIE proof | 🔒 | | `Camp` | |
+| 3 | Mon 09-07 | Thread #1 | `BP_Campfire` from JSON spec + auto-layout, `verify_symbols` rejects a hallucinated call, PIE proof | ✅ | 2026-09-15 | `Camp` | graph build + PIE proof staged, not yet filmed |
 | 4 | Tue 09-08 | PIE verification | `GA_MeleeAttack` + GEs, training dummy, `WBP_HUD` bound to attributes, `run_pie_smoke` typed assertions | 🔒 | | `Camp` | |
 | 5 | Wed 09-09 | crash fix | planted null deref → `crash_get_dump` → `.cpp` fix → `crash_restart_editor` → Live Coding → PIE clean | 🔒 | | `Camp` | |
 | 6 | Thu 09-10 | newsjack (no media) | checkpoints, save system, `DT_GamePass` + in-game Game Pass board | 🔒 | | `Ford` | |
@@ -87,7 +87,7 @@ Generators (`gas.bootstrap_gas_foundation`, `gas.create_attribute_set {mode:"cpp
 `blueprint.create_blueprint BP_Campfire parent ChallengeInteractableActor` → `build_blueprint_from_spec` (heal-over-time on overlap via `ApplyHealth`; full spec in the plan — **reconcile it with `shovel_discover blueprint build_blueprint_from_spec` first; the export vocabulary captured on Day 2 uses node `class:"K2Node_*"`, lowercase exec pins `execute`/`then`, and connections `{from_node, from_pin, to_node, to_pin}`, see `Saved/Generated/bp_spec_probe.json`**) → `auto_layout {formatter:"shovel"}` → `compile_blueprint` → place at (−3000, −3000). On camera: `source.verify_symbols ["AChallengeCharacterBase::ApplyHealth", "AChallengeCharacterBase::RestoreFullHealth", "UKismetSystemLibrary::K2_SetTimer"]` — the second is rejected (`class_only`). End: smoke (probe damages the player at t=1, walk to the campfire, `player_hp gt 60 final`), PIE at `Camp`.
 
 ### Day 4 — PIE verification (assets only)
-`gas.build_effect_from_spec` GE_Damage_Melee (Health −25) / GE_Cost_Stamina (−10) / GE_Damage_Bandit (−10) → `create_gameplay_cue_notify GCN_Attack_Impact` + `link_cue_to_effect` → `build_ability_from_spec GA_MeleeAttack {parent_class:"ChallengeMeleeAbility", tag Ability.Attack.Melee, cost GE_Cost_Stamina}` + `set_cdo_property DamageEffect` → `grant_ability_to_pawn` → `BP_TrainingDummy` (parent ChallengeEnemyCharacter, `AutoPossessAI: Disabled`) at (0, −3750) → `WBP_HUD` (`create_hud_element health_bar`, `HealthText`/`StaminaText` TextBlocks set `IsVariable`, `bind_widget_to_attribute` ×3) → PC CDO `HUDWidgetClass`. Smoke (full JSON in the plan, **with two Day 2 corrections: gas attributes are addressed as `ChallengeAttributeSet.Health` (no `U` prefix), and keyboard `input_events` do not reach Enhanced Input in the backgrounded editor — fire the attack with an `input_events` `click` at the viewport centre (a click triggered `DoAttack` on Day 2) or a `probe_scripts` python call to `do_attack()`; run the smoke without the `map` param**): sample `dummy_hp`/`player_hp`/`stamina` (gas), `vel` (property); attack at 1 s; python probe prints `CHALLENGE_HUD health_text=100 stamina_text=90` as `must_present`; expect dummy 100 → `becomes_within 75 in 2 s` → `eq 75 final`, player 100 always, stamina 90 final, `no_error`. Place the dummy with `bIsSpatiallyLoaded=false` so the sampler resolves it. End: PIE at `Camp`.
+`gas.build_effect_from_spec` GE_Damage_Melee (Health −25) / GE_Cost_Stamina (−10) / GE_Damage_Bandit (−10) → `create_gameplay_cue_notify GCN_Attack_Impact` + `link_cue_to_effect` → `build_ability_from_spec GA_MeleeAttack {parent_class:"ChallengeMeleeAbility", tag Ability.Attack.Melee, cost GE_Cost_Stamina}` + `set_cdo_property DamageEffect` → `grant_ability_to_pawn` → `BP_TrainingDummy` (parent ChallengeEnemyCharacter, `AutoPossessAI: Disabled`) at (0, −3750) → `WBP_HUD` (`create_hud_element health_bar`, `HealthText`/`StaminaText` TextBlocks set `IsVariable`, `bind_widget_to_attribute` ×3) → PC CDO `HUDWidgetClass`. Smoke (full JSON in the plan, **with two Day 2 corrections: gas attributes are addressed as `ChallengeAttributeSet.Health` (no `U` prefix), and keyboard `input_events` do not reach Enhanced Input in the backgrounded editor — fire the attack with an `input_events` `click` at the viewport centre (a click triggered `DoAttack` on Day 2) or a `probe_scripts` python call to `do_attack()`; run the smoke without the `map` param**): sample `dummy_hp`/`player_hp`/`stamina` (gas), `vel` (property); attack at 1 s; python probe prints `CHALLENGE_HUD health_text=100 stamina_text=90` as `must_present`; expect dummy 100 → `becomes_within value 75 in 2 s (the op takes `value`, not `to`)` → `eq 75 final`, player 100 always, stamina 90 final, `no_error`. Place the dummy with `bIsSpatiallyLoaded=false` so the sampler resolves it. End: PIE at `Camp`.
 
 ### Day 5 — crash fix
 Prep C++ cycle: `UChallengeInteractionComponent` with `ShowPrompt` dereferencing an unset `PromptWidget` (bug is real: `PromptWidgetClass` never assigned on the BP); console command `Challenge.ShowPromptTest`. Rehearse off camera (`crash_origin` must be `game`). Save everything. Take: PIE → walk into the campfire sphere → crash → `crash_get_dump {compact:true}` (has_fresh_dump, known_issue empty, origin game) → `crash_get_dump` full stack → `source.read_source` → `.cpp`-only null guard → `crash_restart_editor` → `editor.trigger_build {wait:true}` (Live Coding) → smoke (`InteractionComponent.bPromptVisible becomes_true_within 3`, `no_error`). End: PIE at `Camp`, prompt shows, no crash.
@@ -193,13 +193,72 @@ Concept art: Blender render (PolyHaven HDRI + scene) → `editor.import_texture 
 5. Day 5 prep: confirm the Shovel plugin setting `Allow Restart On Crash` (required by `crash_restart_editor`) before the take.
 6. Grass tuning (Day 1 ToDo 2) still open; the flat green Grass override could be re-painted at alpha 0.6.
 
+### Day 3 — Blueprint from spec (2026-09-15)
+
+**Deliverables**
+- `/Game/Challenge/Blueprints/Interactables/BP_Campfire` (parent `ChallengeInteractableActor`): variables `HealPerSecond` (float 10, instance-editable, category Campfire) and `CurrentPlayer` (ChallengePlayerCharacter); components under the native `Mesh` root: `AshBed` (`SM_Cylinder` × (1.2, 1.2, 0.08), `MI_PrototypeGrid_TopDark`), `FlameMesh` (`/Engine/BasicShapes/Cone` × (0.6, 0.6, 0.9) at Z 52, `M_CampfireFlame`), `FireLight` (point light at Z 90, intensity 2500, colour (255, 140, 50), radius 1500), `Stone_A/B/C` (`moon_rock_02_2k` × 3 / 2.6 / 2.8 on an 80 cm ring); CDO `Prompt` = "Rest by the fire". EventGraph (11 nodes, 10 connections): `ActorBeginOverlap → Cast To ChallengePlayerCharacter → Set CurrentPlayer → Set Timer by Function Name ("HealTick", 1 s, looping)`; `HealTick → CurrentPlayer.ApplyHealth(HealPerSecond) → Print String "Campfire heals +10"`; `ActorEndOverlap → Clear Timer by Function Name ("HealTick")`. Compile clean (0 errors / 0 warnings), `validate_blueprint` clean.
+- Materials: `/Game/Challenge/Materials/M_CampfireFlame` (Unlit, opaque, two-sided, emissive (2.0, 0.55, 0.06)); `/Game/Challenge/Materials/MI_CampfireGlow` (instance of the LevelPrototyping `M_SimpleGlow` — unused, see ToDo 4).
+- Level: actor `Campfire` (folder `Challenge/Interactables`) at (−3000, −3000, 0), `bIsSpatiallyLoaded=false`, saved as the World Partition external-actor package `/Game/__ExternalActors__/Challenge/Maps/L_Valley/9/IC/AEMFJTXZR9VOVI8HF7HQ9R`.
+- Files: `Saved/Generated/bp_campfire_spec.json` (the spec as sent), `bp_campfire_export.json` (`export_graph` after auto-layout, with positions), `day3_smoke.json` + `day3_probe_damage.py` + `day3_probe_walk.py` (smoke payload), `day2_smoke_regression.json` + `day2_probe_walk_north.py`, `day3_smoke_report_pie_smoke_3_212018.json` (full harness report).
+- Screenshots: `Saved/Screenshots/Challenge/day3_01_campfire_editor.png` (editor: stone ring, ash bed, orange flame, light), `day3_02_pie_camp.png` (PIE at `Camp`, camera turned toward the campfire), `day3_03_pie_campfire_heal.png` (PIE, Manny standing in the fire ring with "Campfire heals +10" on screen; captured with `include_hud:true`).
+
+**How the graph was built (the filmed sequence)**
+1. `blueprint.create_blueprint {parent_class:"ChallengeInteractableActor"}` — the Actor template ships three disabled ghost events (`K2Node_Event_0/1/2`); `remove_node` × 3 so the graph starts empty.
+2. `blueprint.add_event_node BeginOverlap` (→ `K2Node_Event_4`) and `EndOverlap` (→ `K2Node_Event_3`): the spec builder cannot create native override events (ToDo 1).
+3. `blueprint.build_blueprint_from_spec` (spec in `bp_campfire_spec.json`): 2 variables, 9 nodes, 7/7 connections (including the cast output pin `AsChallenge Player Character`), 7/7 pin defaults in one call. The five components in the same call were refused because `parent:"Mesh"` names an inherited native component (ToDo 2); a second components-only spec without `parent` added them (plus `AshBed`) — SCS root nodes attach to the native root anyway.
+4. `blueprint.connect_pins_bulk` × 3 to bridge the two native events into the spec nodes.
+5. `blueprint.set_component_property` × 22 (meshes, materials, transforms, light) + `set_cdo_property Prompt`.
+6. `blueprint.auto_layout {formatter:"shovel"}` → 11 nodes repositioned, 4 layers (5 / 3 / 2 / 1), 8 edges, 0 cycles → `compile_blueprint` (UpToDate) → `validate_blueprint` (nothing disconnected) → `export_graph`.
+7. `source.verify_symbols` — the rejection clip:
+
+| symbol | exists | evidence | signature / include | deprecated |
+|---|---|---|---|---|
+| `AChallengeCharacterBase::ApplyHealth` | true | confirmed | `void ApplyHealth(float Delta)` — `ChallengeCharacterBase.h` | false |
+| `AChallengeCharacterBase::RestoreFullHealth` | **false** | **class_only** (class is real, method not confirmed anywhere) | `ChallengeCharacterBase.h` | — |
+| `UKismetSystemLibrary::K2_SetTimer` | true | confirmed | `static ENGINE_API FTimerHandle K2_SetTimer(UObject* Object, FString FunctionName, float Time, bool bLooping, bool bMaxOncePerFrame = false, float InitialStartDelay = 0.f, float InitialStartDelayVariance = 0.f)` — `Kismet/KismetSystemLibrary.h` | false |
+
+8. `mesh.query_raycast` for the pad height (landscape hit at Z −0.007) → `mesh.place_blueprint_actor` → `editor.capture_viewport`.
+
+**Shovel actions used** — blueprint 15 distinct (`create_blueprint`, `add_event_node` × 3, `remove_node` × 3, `build_blueprint_from_spec` × 3, `connect_pins_bulk`, `set_component_property` × 22, `set_cdo_property`, `auto_layout`, `compile_blueprint` × 2, `validate_blueprint`, `export_graph` × 2, `get_components`, `get_component_details`); source 1 (`verify_symbols`); material 14 (`create_material_instance`, `set_instance_parameter` × 2, `get_material_parameters`, `get_all_expressions`, `get_full_connection_graph`, `get_material_properties`, `get_compilation_stats`, `validate_material` × 2, `create_material`, `build_material_graph`, `connect_expressions`, `get_expression_details`, `recompile_material`); mesh 3 (`get_mesh_bounds` × 3, `query_raycast`, `place_blueprint_actor`); foliage 1 (`get_foliage_in_radius`); editor 15 (`list_dirty_packages` × 5, `save_packages` × 5, `save_level`, `validate_map`, `list_errored_blueprints`, `move_camera`, `look_at`, `set_view_mode` × 2, `capture_viewport` × 6, `run_pie_smoke` × 3, `poll_pie_smoke` × 6, `run_console_command`, `start_pie`); pie 1 (`set_control_rotation`); python 7 scripts. The editor was found closed at session start (clean `LogExit: Exiting` at 20:31, no crash dump), relaunched detached with `Start-Process`; the health endpoint answered after 20 s.
+
+**Verification**
+- Start protocol: the Day 2 smoke re-run first — `pie_smoke_1_210854`, `ok:true`, 6/6 (spawned at the camp, walked north at 500 cm/s, Health 100 live).
+- Day 3 smoke `pie_smoke_3_212018` (marker `CHALLENGE_DAY3`, 14 s, `pre_pie.console ["challenge.StartTag Camp"]`; probe at 1.0 s calls `apply_health(-40)`; probe at 1.5 s registers a slate post-tick callback that steers `do_move` toward (−3000, −3000) in the control-rotation frame and stops 150 cm short; `must_present` `CHALLENGE_DAMAGE applied hp=60` × 1 and `Campfire heals` × 6):
+
+| id | op | var | expected | observed | PASS/FAIL |
+|---|---|---|---|---|---|
+| starts_full | eq initial | player_hp | 100 | 100 | PASS |
+| damaged_to_60 | eq ever | player_hp | 60 | 60 at t 1.1 s | PASS |
+| walked | gt ever | vel.len | > 50 | max 500.0 | PASS |
+| reached_campfire_x | lt final | pos.x | < −2500 | −2865.6 | PASS |
+| reached_campfire_y | gt final | pos.y | > −3500 | −3064.9 | PASS |
+| heal_started | becomes_within 10 s (window 1.5–14) | player_hp | reaches 70 | 70 at t 8.5 s | PASS |
+| healed | gt final | player_hp | > 60 | 100 | PASS |
+| healed_two_ticks (warn) | gte final | player_hp | ≥ 80 | 100 | PASS |
+| clean_log | no_error | — | — | no harness error | PASS |
+
+`ok:true`, `log_ok`, `sample_ok`, `expectations_ok`, `stable_ok` all true; 465 samples, settle 0.36 s, 2 hitch frames. Health timeline: 100 → 60 (1.1 s) → 70 (8.5) → 80 (9.5) → 90 (10.5) → 100 (clamped by the attribute set). A first run (`pie_smoke_2_211907`) showed identical gameplay values but failed one entry because the expectation was written `becomes_within {to:…}` — the harness wants `value`; the Day 4 brief is corrected.
+- `validate_map` compile clean (nav still unbuilt — Day 9), `list_errored_blueprints` empty, no dirty packages, PIE left running at `PS_Camp` with the camera turned toward the fire (`day3_02_pie_camp.png`); the pawn was then walked into the fire ring in the live session (`day3_03_pie_campfire_heal.png`, heal line every second in `Saved/Logs/Challenge.log`).
+
+**Clip notes** — 45 s clip for tweet 1: (1) `BP_Campfire`'s EventGraph open while the `build_blueprint_from_spec` call runs (nodes land at their spec positions), (2) `auto_layout` snaps them into the four-layer flow, (3) the `verify_symbols` call with the `RestoreFullHealth` line for tweet 4, (4) PIE: walk west-north-west from the camp (yaw ≈ 162°) into the fire ring — "Campfire heals +10" prints on screen every second; the Day 4 HUD will show the bar refilling. For a retake, `editor.delete_assets` on BP_Campfire and repeat steps 1–6 (about 30 s of calls); the placed actor must then be re-placed.
+
+**Blockers / carry-over ToDos**
+1. **Shovel finding** — `build_blueprint_from_spec` has no node type for native override events (`event` maps to CustomEvent; the generic `UK2Node_Event` fallback is an unbound node). Workaround: `add_event_node` + `connect_pins_bulk`. Worth a bug report next to the Day 1 landscape one.
+2. **Shovel finding** — the spec's `components[].parent` cannot reference an inherited native component ("Parent component not found: Mesh"); omit `parent`.
+3. **Shovel finding** — `material.set_instance_parameter` does not refresh the instance's render proxy (`MaterialEditingLibrary.update_material_instance` does); `build_material_graph` rejects `from_pin:"RGB"` on `Constant3Vector` (its outputs are unnamed) — use `connect_expressions {to_property}`.
+4. The LevelPrototyping `M_SimpleGlow` reads its colour from per-primitive custom data, so it renders white on a plain mesh; `MI_CampfireGlow` is unused — delete it, or drive it through `CustomPrimitiveData` when the fire gets VFX on Day 12.
+5. Placed Blueprint instances keep their own copy of SCS component values (`OverrideMaterials`); template edits after placement need the instance fixed (Python `set_material`) or the actor re-placed.
+6. `OnInteracted` (E key) is still unbound on the campfire; Day 5's prompt work is the natural place to bind it. Fire VFX and `Music_Campfire` are Day 12.
+7. Day 4 brief: `becomes_within` takes `value` (fixed above); keep running smokes without `map`.
+8. Day 2 carry-overs stay open (keyboard injection quirk, generator bugs / empty `Content/GAS`, grass tuning).
+
 ## Claim ledger
 
 | Calendar claim | Proof in this project | Day |
 |---|---|---|
 | "34 landscape actions, one sentence" — sculpt, erode, paint, grass | `L_Valley` landscape + actions listed in the Day 1 log | 1 |
-| Blueprints build from a JSON spec, Sugiyama auto-layout | `BP_Campfire`, `BP_Boulder` | 3, 7 |
-| Hallucinated engine calls die before the compiler | `verify_symbols` verdict in the Day 3 log | 3 |
+| Blueprints build from a JSON spec, Sugiyama auto-layout | `BP_Campfire` (Day 3 log: `bp_campfire_spec.json` → 9 nodes + 2 native events, `auto_layout` shovel 4 layers), `BP_Boulder` | 3, 7 |
+| Hallucinated engine calls die before the compiler | `verify_symbols` table in the Day 3 log (`RestoreFullHealth` → `exists:false`, `class_only`) | 3 |
 | Assert on state, not screenshots | Day 4 / 11 expectations tables | 4, 11 |
 | Crash fixed before the dialog closed | Day 5 log (dump summary, restart, Live Coding) | 5 |
 | Zero to first AI-built Blueprint in real time | Day 7 stopwatch | 7 |
@@ -233,3 +292,7 @@ Concept art: Blender render (PolyHaven HDRI + scene) → `editor.import_texture 
 | Map settings | World Settings game mode override → `BP_ChallengeGameMode`; `PS_Camp` tag `Camp`; target layers Grass/Rock/Snow/Riverbed registered and painted | 2 |
 | Smoke pattern | `run_pie_smoke` without `map`, `pre_pie.console ["challenge.StartTag <Tag>"]`, movement via `probe_scripts` Python `do_move` tick callback, gas attributes `ChallengeAttributeSet.<Attr>` | 2 |
 | Spec vocabulary | `Saved/Generated/bp_spec_probe.json` (export_graph reference for build_blueprint_from_spec) | 2 |
+| Blueprint | `/Game/Challenge/Blueprints/Interactables/BP_Campfire` (heals 10 HP/s on overlap; `HealPerSecond`, `CurrentPlayer`; prompt "Rest by the fire") | 3 |
+| Materials | `/Game/Challenge/Materials/M_CampfireFlame` (unlit emissive), `MI_CampfireGlow` (unused) | 3 |
+| Level actor | `Campfire` at (−3000, −3000, 0), folder `Challenge/Interactables`, non-spatial; WP package `/Game/__ExternalActors__/Challenge/Maps/L_Valley/9/IC/AEMFJTXZR9VOVI8HF7HQ9R` | 3 |
+| Spec + smoke files | `Saved/Generated/bp_campfire_spec.json`, `bp_campfire_export.json`, `day3_smoke.json`, `day3_probe_damage.py`, `day3_probe_walk.py`, `day2_smoke_regression.json`, `day3_smoke_report_pie_smoke_3_212018.json` | 3 |
