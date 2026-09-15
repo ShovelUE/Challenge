@@ -114,7 +114,7 @@ material_query({ action: "reparent_instances", params: {
 | `delete_expressions` | `asset_path`, `expression_names[]` | Batch delete nodes |
 | `clear_graph` | `asset_path`, `preserve_parameters`? | Remove all expressions (optionally keep params) |
 | `create_material_instance` | `asset_path`, `parent_material` | Create MIC |
-| `set_instance_parameter` | `asset_path`, `parameter_name`, `scalar_value`/`vector_value`/`texture_value` | Set instance param |
+| `set_instance_parameter` | `asset_path`, `parameter_name`, `scalar_value`/`vector_value`/`texture_value`/`switch_value` | Set instance param; refreshes render proxies (placed meshes update live) |
 | `duplicate_material` | `source_path`, `dest_path` | Duplicate |
 | `recompile_material` | `asset_path` | Force recompile |
 | `import_material_graph` | `asset_path`, `graph_json`, `mode`? | Import from JSON |
@@ -167,6 +167,7 @@ material_query({ action: "build_material_graph", params: {
 - `custom_hlsl_nodes[]` -- `{ id, code, description?, output_type?, inputs?, additional_outputs?, pos? }`
 - `connections[]` -- `{ from, to, from_pin?, to_pin? }` (inter-node)
 - `outputs[]` -- `{ from, from_pin?, to_property }` (to material output)
+- `from_pin` on unnamed outputs (`Constant3Vector`, `Constant2Vector`): `RGB`/`RGBA`/`RG`/`XYZ`/`Output`/omit → output 0; `R`/`G`/`B`/`A` (or `X`/`Y`/`Z`/`W`) → channel. Same in `connect_expressions`. Exports write `R`/`G`/`B` for masked unnamed outputs so round-trips keep channels
 
 `clear_existing: true` clears expressions but preserves material properties. Blend mode warnings are informational (connection made but inactive until mode matches).
 

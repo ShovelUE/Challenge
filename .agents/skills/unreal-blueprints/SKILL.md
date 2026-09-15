@@ -87,7 +87,7 @@ Also works on: Level Blueprints (map path or `$current`), Widget Blueprints.
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `add_component` | `asset_path`, `component_class`, `name`?, `parent`? | Add SCS component |
+| `add_component` | `asset_path`, `component_class`, `name`?, `parent`? | Add SCS component. `parent` may be inherited (`Mesh`, `CapsuleComponent`, parent-BP comp) → `parent_source` |
 | `remove_component` | `asset_path`, `component_name`, `promote_children`? | Remove |
 | `rename_component` / `reparent_component` | `asset_path`, `component_name`, `new_name`/`new_parent` | Rename/reparent |
 | `set_component_property` | `asset_path`, `component_name`, `property_name`, `value` | Set via text import. Parent-BP components get an ICH override on THIS BP (parent untouched). Returns `source` (`scs`/`cdo_native`/`ich_override`) + `persisted` (false = equalled inherited default, override pruned on compile) |
@@ -211,6 +211,10 @@ normalised (only when the name after the `.` matches the asset name).
 | `build_blueprint_from_spec` | `asset_path`, `graph_name`?, `variables`?, `components`?, `nodes`, `connections`?, `pin_defaults`?, `auto_compile`? | One-shot declarative builder |
 
 Nodes use spec IDs (e.g., `"id": "evt"`) mapped to real IDs in connections/pin_defaults.
+- `type:"event"` + parent-class `event_name` → native override (`K2Node_Event`, `is_override:true`). Accepts `ReceiveActorBeginOverlap`, `ActorBeginOverlap`, aliases `beginplay`/`tick`/`begin_overlap`/`hit`. Existing override reused (`reused:true`); disabled ghost default nodes replaced. No match → CustomEvent
+- `type:"OverrideEvent"` = override only (error if parent has no such event). `type:"CustomEvent"` = never overrides
+- `type:"ComponentBoundEvent"` + `component_name` + `delegate_property_name` (e.g. `OnComponentBeginOverlap`) → "On Component Begin Overlap (Box)"
+- `components[].parent` may name inherited comps: native (`Mesh`, `CapsuleComponent`, `CharacterMesh0`) or parent-BP SCS. Response `parent_source`: `scs`/`cdo_native`/`inherited_scs`
 
 ### Graph Export (3)
 
@@ -228,7 +232,7 @@ Nodes use spec IDs (e.g., `"id": "evt"`) mapped to real IDs in connections/pin_d
 | `list_templates` | — | Available templates |
 | `apply_template` | `template_name`, `asset_path`, `params`? | Apply template |
 | `auto_layout` | `asset_path`, `graph_name`?, `layout_mode`?, `formatter`? | Auto-arrange. Modes: `all` (default) / `new_only` (nodes at 0,0 or piled on another; hand-placed + `add_node` auto-placed left alone) / `selected` (`node_ids`). Formatter: `shovel`/`blueprint_assist` |
-| `add_event_node` | `asset_path`, `event_name`, `replication`?, `reliable`? | Override/custom event with RPC |
+| `add_event_node` | `asset_path`, `event_name`, `replication`?, `reliable`? | Override/custom event with RPC. Same name resolution as spec `type:"event"`; errors on existing override (ghost defaults replaced) |
 | `add_comment_node` | `asset_path`, `text`, `node_ids`?, `color`? | Comment box |
 | `batch_execute` | `asset_path`, `operations`, `compile_on_complete`?, `graph_name`? | Multiple ops, one round-trip. `graph_name` = default graph for every op; per-op `graph_name` wins. Omit it and ops hit the EventGraph |
 | `add_nodes_bulk` | `asset_path`, `nodes` (with `temp_id`) | Place multiple, returns ID map |
@@ -250,6 +254,27 @@ blueprint_query({ action: "build_blueprint_from_spec", params: {
   auto_compile: true
 }})
 ```
+
+### Native + component events from spec (Character parent)
+```
+blueprint_query({ action: "build_blueprint_from_spec", params: {
+  asset_path: "/Game/Test/BP_Pickup",
+  components: [{"name": "Trigger", "class": "BoxComponent", "parent": "Mesh"}],   // inherited native parent
+  nodes: [
+    {"id": "ov",  "type": "event", "event_name": "ActorBeginOverlap"},             // ReceiveActorBeginOverlap override
+    {"id": "cb",  "type": "ComponentBoundEvent", "component_name": "Trigger",
+     "delegate_property_name": "OnComponentBeginOverlap"},
+    {"id": "p1",  "type": "CallFunction", "function_name": "PrintString"},
+    {"id": "p2",  "type": "CallFunction", "function_name": "PrintString"}
+  ],
+  connections: [
+    {"source": "ov", "source_pin": "then", "target": "p1", "target_pin": "execute"},
+    {"source": "cb", "source_pin": "then", "target": "p2", "target_pin": "execute"}
+  ],
+  auto_compile: true
+}})
+```
+Components are created before nodes, so a spec component can be bound in the same call.
 
 ### Server RPC
 ```
@@ -277,6 +302,6 @@ Beginner "make a game" input + framework wiring. Input **assets** (Input Action 
 - `find_variable_references` defaults `include_inherited: true` — a deletion audit must over-report. Pass `false` only to scope strictly to this Blueprint's own class; a `0` from the narrow scope does **not** mean the variable is unused.
 - `auto_layout`: `formatter` is `auto` / `blueprint_assist` / `shovel` (built-in Sugiyama), returning `formatter_used`. Same vocabulary in every namespace; `monolith`, `builtin` and `default` are all rejected.
 - Compile errors include `node_id` + `graph_name` for targeted debugging.
-- Any `UK2Node_` subclass name works as `node_type` (generic fallback).
+- Any `UK2Node_` subclass name works as `node_type` (generic fallback, unconfigured). Exception: `K2Node_Event` is refused — use `event`/`OverrideEvent` + `event_name`.
 - Use `get_graph_summary` first, then `get_graph_data` with `node_class_filter` for specifics.
 - Always compile after structural changes.

@@ -171,7 +171,7 @@ Only for questions with no typed answer: is the lighting right, does the materia
 editor.run_pie_smoke({ duration: 4,
   sample_spec: [
     { name:"hp",   source:"gas", root:"actor:BP_Enemy", attribute:"UMyAttrSet.Health" },
-    { name:"aggro",source:"blackboard", root:"actor:BP_Enemy", key:"TargetActor" },
+    { name:"aggro",source:"blackboard", root:"actor:BP_Enemy", key:"bHasTarget" },   // bool key
     { name:"spd",  source:"property", root:"player_pawn", path:"CharacterMovement.Velocity" }
   ],
   input_events: [                                    // drive the pawn IN-session
@@ -180,7 +180,7 @@ editor.run_pie_smoke({ duration: 4,
   ],
   expect: [
     { op:"lt", var:"hp", value:100, when:"final", describe:"enemy took damage" },
-    { op:"becomes_within", var:"aggro", to:"set", seconds:2.0 },   // aggroed within 2s
+    { op:"becomes_within", var:"aggro", value:true, seconds:2.0 }, // aggroed within 2s — target is `value`, never `to`
     { op:"gt", var:"spd.len", value:50, when:"ever" }              // player actually moved
   ]})
 // poll_pie_smoke -> read ok / expectations_failed / each message
