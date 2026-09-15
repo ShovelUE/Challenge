@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(curl:*)",
+      "Bash(find 'C:\\\\Users\\\\Daniel\\\\Documents\\\\Unreal Projects\\\\MedievalC' -type f -name *.h -o -name *.cpp -o -name *.uasset)",
+      "mcp__shovel__shovel_status",
+      "mcp__blender__get_addon_status",
+      "mcp__blender__get_hyper3d_status",
+      "mcp__shovel__shovel_discover"
+    ]
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "monolith"
+  ]
+}
