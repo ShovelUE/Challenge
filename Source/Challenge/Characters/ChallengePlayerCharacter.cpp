@@ -14,6 +14,7 @@
 #include "InputAction.h"
 #include "InputActionValue.h"
 #include "Interaction/ChallengeInteractable.h"
+#include "Interaction/ChallengeInteractionComponent.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Perception/AISense_Hearing.h"
 #include "Perception/AISense_Sight.h"
@@ -49,6 +50,8 @@ AChallengePlayerCharacter::AChallengePlayerCharacter()
 	FollowCamera->bUsePawnControlRotation = false;
 
 	StimuliSource = CreateDefaultSubobject<UAIPerceptionStimuliSourceComponent>(TEXT("StimuliSource"));
+
+	InteractionComponent = CreateDefaultSubobject<UChallengeInteractionComponent>(TEXT("InteractionComponent"));
 }
 
 void AChallengePlayerCharacter::DoMove(float Right, float Forward)
@@ -86,7 +89,13 @@ void AChallengePlayerCharacter::DoJumpEnd()
 
 void AChallengePlayerCharacter::DoInteract()
 {
-	if (AActor* Target = FindBestInteractable())
+	AActor* Target = InteractionComponent ? InteractionComponent->GetFocusedInteractable() : nullptr;
+	if (!Target)
+	{
+		Target = FindBestInteractable();
+	}
+
+	if (Target)
 	{
 		IChallengeInteractable::Execute_Interact(Target, this);
 	}

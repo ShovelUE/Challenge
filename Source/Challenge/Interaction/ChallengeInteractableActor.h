@@ -24,7 +24,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
-	/** Overlaps pawns only; the player's Interact action searches these overlaps. */
+	/** Overlaps pawns only; UChallengeInteractionComponent shows Prompt on overlap and DoInteract searches these overlaps. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
 	TObjectPtr<USphereComponent> InteractionSphere;
 
@@ -37,6 +37,4 @@ public:
 
 	virtual void Interact_Implementation(AActor* InstigatorActor) override;
 	virtual FText GetInteractPrompt_Implementation() override;
-
-	// ToDo Day 5: UChallengeInteractionComponent shows Prompt while a player overlaps InteractionSphere.
 };

@@ -9,6 +9,7 @@
 
 class UAIPerceptionStimuliSourceComponent;
 class UCameraComponent;
+class UChallengeInteractionComponent;
 class UInputAction;
 class USpringArmComponent;
 struct FInputActionValue;
@@ -34,7 +35,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Challenge|Actions")
 	virtual void DoJumpEnd();
 
-	/** Uses the nearest overlapping ChallengeInteractable. */
+	/** Uses the focused interactable (prompt component), else the nearest overlapping ChallengeInteractable. */
 	UFUNCTION(BlueprintCallable, Category = "Challenge|Actions")
 	virtual void DoInteract();
 
@@ -78,6 +79,7 @@ public:
 
 	USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
+	UChallengeInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -96,7 +98,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "AI")
 	TObjectPtr<UAIPerceptionStimuliSourceComponent> StimuliSource;
 
-	// ToDo Day 5: UChallengeInteractionComponent (prompt widget) — the planted crash lives there.
+	/** Interaction prompt (Day 5): overlap an interactable -> prompt widget; DoInteract prefers its focused actor. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
+	TObjectPtr<UChallengeInteractionComponent> InteractionComponent;
 
 private:
 	AActor* FindBestInteractable() const;

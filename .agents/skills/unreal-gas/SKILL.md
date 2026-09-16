@@ -145,7 +145,7 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `create_gameplay_cue_notify` | `save_path`, `cue_tag`, `type`? | Create GCN (Static or Actor) |
-| `link_cue_to_effect` | `effect_path`, `cue_tag` | Add cue to GE |
+| `link_cue_to_effect` | `effect_path`, `cue_tag`, `min_level?`, `max_level?` | Add `FGameplayEffectCue` entry to GE `GameplayCues`; compiles + saves (`saved`) |
 | `unlink_cue_from_effect` | `effect_path`, `cue_tag` | Remove cue from GE |
 | `get_cue_info` | `asset_path` | Read cue details |
 | `list_gameplay_cues` | `path_filter`? | List all cues |
@@ -181,7 +181,7 @@ Wire UMG widgets to a GAS attribute on a target ASC. Widget re-renders on attrib
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `bind_widget_to_attribute` | `widget_blueprint_path`, `widget_name`, `attribute`, `target_actor`, `format?` | Generate binding so text/value reflects live attribute. `format` accepts printf-style (e.g. `"%.0f / %.0f"`). |
+| `bind_widget_to_attribute` | `widget_blueprint_path`, `widget_name`, `attribute`, `target_actor`, `format?` | Generate binding so text/value reflects live attribute. `format` accepts printf-style (e.g. `"%.0f / %.0f"`). EDITOR/PIE ONLY — extension class is in editor-only module, absent in packaged builds; response has `editor_only_runtime: true`. Ship a native HUD/widget base class instead. |
 | `unbind_widget_attribute` | `widget_blueprint_path`, `widget_name`, `attribute` | Remove one binding |
 | `clear_widget_attribute_bindings` | `widget_blueprint_path`, `widget_name?` | Clear bindings on widget (or all widgets if `widget_name` omitted) |
 | `list_attribute_bindings` | `widget_blueprint_path` | Inspect bound on BP |
