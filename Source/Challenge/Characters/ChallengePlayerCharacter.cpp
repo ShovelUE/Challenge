@@ -5,7 +5,9 @@
 #include "ChallengeGameplayTags.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Core/ChallengeGameMode.h"
 #include "Core/ChallengePlayerController.h"
+#include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "GAS/ChallengeAbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -18,6 +20,7 @@
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Perception/AISense_Hearing.h"
 #include "Perception/AISense_Sight.h"
+#include "TimerManager.h"
 
 AChallengePlayerCharacter::AChallengePlayerCharacter()
 {
@@ -183,6 +186,14 @@ void AChallengePlayerCharacter::SetupPlayerInputComponent(UInputComponent* Playe
 	}
 }
 
+void AChallengePlayerCharacter::OnDeath_Implementation()
+{
+	Super::OnDeath_Implementation();
+
+	GetWorldTimerManager().SetTimer(RespawnTimerHandle, this, &AChallengePlayerCharacter::RequestRespawn, FMath::Max(RespawnDelay, 0.01f), false);
+	UE_LOG(LogChallenge, Log, TEXT("%s: respawn in %.1f s"), *GetName(), RespawnDelay);
+}
+
 void AChallengePlayerCharacter::Move(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
@@ -217,4 +228,18 @@ AActor* AChallengePlayerCharacter::FindBestInteractable() const
 		}
 	}
 	return Best;
+}
+
+void AChallengePlayerCharacter::RequestRespawn()
+{
+	AChallengeGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AChallengeGameMode>() : nullptr;
+	AController* OwningController = GetController();
+	if (!GameMode || !OwningController)
+	{
+		UE_LOG(LogChallenge, Warning, TEXT("%s: cannot respawn (game mode %s, controller %s)"), *GetName(), *GetNameSafe(GameMode), *GetNameSafe(OwningController));
+		return;
+	}
+
+	// Destroys this pawn and spawns a fresh one at the active checkpoint.
+	GameMode->RespawnPlayer(OwningController);
 }

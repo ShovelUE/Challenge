@@ -5,11 +5,41 @@
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputMappingContext.h"
+#include "UI/ChallengeGamePassBoardWidget.h"
+#include "UI/ChallengeHUDWidget.h"
 
 void AChallengePlayerController::ToggleGamePassBoard()
 {
-	// ToDo Day 6: create / toggle WBP_GamePassBoard (rows from DT_GamePass).
-	UE_LOG(LogChallenge, Log, TEXT("ToggleGamePassBoard: the board widget arrives on Day 6"));
+	if (!IsLocalPlayerController())
+	{
+		return;
+	}
+
+	if (!BoardWidget)
+	{
+		if (!BoardWidgetClass)
+		{
+			UE_LOG(LogChallenge, Warning, TEXT("%s: BoardWidgetClass is not set; the Game Pass board cannot open"), *GetName());
+			return;
+		}
+		BoardWidget = CreateWidget<UChallengeGamePassBoardWidget>(this, BoardWidgetClass);
+		if (!BoardWidget)
+		{
+			return;
+		}
+		BoardWidget->AddToViewport(10);
+	}
+
+	bBoardVisible = !bBoardVisible;
+	BoardWidget->SetVisibility(bBoardVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (bBoardVisible)
+	{
+		UE_LOG(LogChallenge, Log, TEXT("GamePassBoard shown (%d rows)"), BoardWidget->GetRowCount());
+	}
+	else
+	{
+		UE_LOG(LogChallenge, Log, TEXT("GamePassBoard hidden"));
+	}
 }
 
 void AChallengePlayerController::SetupInputComponent()
@@ -41,14 +71,22 @@ void AChallengePlayerController::SetupInputComponent()
 void AChallengePlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
-	EnsureHUD();
+
+	// A freshly created HUD binds itself in NativeConstruct; an existing one is rebound here (respawn, Day 6).
+	if (!EnsureHUD())
+	{
+		if (UChallengeHUDWidget* HUD = Cast<UChallengeHUDWidget>(HUDWidget))
+		{
+			HUD->BindToPawn(InPawn);
+		}
+	}
 }
 
-void AChallengePlayerController::EnsureHUD()
+bool AChallengePlayerController::EnsureHUD()
 {
 	if (HUDWidget || !HUDWidgetClass || !IsLocalPlayerController())
 	{
-		return;
+		return false;
 	}
 
 	HUDWidget = CreateWidget<UUserWidget>(this, HUDWidgetClass);
@@ -56,4 +94,5 @@ void AChallengePlayerController::EnsureHUD()
 	{
 		HUDWidget->AddToViewport();
 	}
+	return HUDWidget != nullptr;
 }

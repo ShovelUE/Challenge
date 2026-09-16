@@ -133,7 +133,7 @@ void AChallengeCharacterBase::OnDeath_Implementation()
 	UE_LOG(LogChallenge, Log, TEXT("%s died"), *GetName());
 	OnDied.Broadcast(this);
 
-	// ToDo Day 6: respawn the player at the active checkpoint via AChallengeGameMode::RespawnPlayer.
+	// Player respawn: AChallengePlayerCharacter::OnDeath_Implementation -> AChallengeGameMode::RespawnPlayer (Day 6); enemies stay dead.
 }
 
 void AChallengeCharacterBase::InitializeAbilitySystem()

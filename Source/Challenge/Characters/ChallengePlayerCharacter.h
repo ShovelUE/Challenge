@@ -77,6 +77,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Challenge|Melee")
 	float FallbackMeleeDamage = 25.f;
 
+	/** Seconds between death and the respawn at the active checkpoint (Day 6). */
+	UPROPERTY(EditDefaultsOnly, Category = "Challenge|Respawn")
+	float RespawnDelay = 1.0f;
+
 	USpringArmComponent* GetCameraBoom() const { return CameraBoom; }
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 	UChallengeInteractionComponent* GetInteractionComponent() const { return InteractionComponent; }
@@ -84,6 +88,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	/** Base death handling, then a RespawnDelay timer into AChallengeGameMode::RespawnPlayer. */
+	virtual void OnDeath_Implementation() override;
 
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -104,4 +111,7 @@ protected:
 
 private:
 	AActor* FindBestInteractable() const;
+	void RequestRespawn();
+
+	FTimerHandle RespawnTimerHandle;
 };
