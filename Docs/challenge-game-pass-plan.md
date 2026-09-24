@@ -337,6 +337,7 @@ Kick `source.trigger_reindex` (background). Write `EditorStartupMap`/`GameDefaul
 2. `python.execute_script` asset census per folder (→ doc), `shovel_reindex`, `project.audit_orphan_assets`.
 3. Use the new tool on camera to place bandit-camp props (LevelPrototyping meshes) at (6000, 6000).
 **End**: PIE at `Camp`. **Record**: tool names/paths, `toolset.list` output.
+→ **Detailed, verified execution plan for this day: see "Day 10 execution plan" at the end of this file** (supersedes the above: the tool sources are probed by three `python.execute_script` dry runs before `register`, the built-in `mesh.snap_to_surface` is recorded next to the custom tool, the board flips go through the new status tool with a DataTable backup and rollback, two smokes read the seated props and the board row back in PIE).
 
 ### Day 11 — Tue 09-15 — Game AI (patrol → investigate → chase → melee) — assets only
 1. `blueprint.create_blueprint BP_Bandit parent ChallengeEnemyCharacter` (Manny, `MI_Bandit_Red` via `material.create_material_instance` + `set_instance_parameter`, `ABP_Unarmed`); `GA_BanditStrike` via `build_ability_from_spec` (parent `ChallengeMeleeAbility`, `DamageEffect=GE_Damage_Bandit`, Range 200) → `grant_ability_to_pawn`.
@@ -2145,3 +2146,331 @@ the smoke passed (`pie_smoke_7_072749` 13/14 + the hearing warn-row); (6) the wh
 used. Day 8 regression 12/12 before and after the build, Day 4 8/8 after. The async job record: `completed`,
 `progress 1`, `result {success:true, build_time_s:0.56}`, 1197 tiles. PIE left at `Camp` with the probe bandit
 patrolling 28 m east.
+
+# Day 10 execution plan (session 2026-09-24, after Day 9)
+
+## Context
+
+Day 10 is the calendar's **Thread #2** (Mon 09-14, "38 skills, and why your context window survives them"). Two tweets
+need proof in this project: **5/** "your AI writes the missing tool itself: a Python function that registers as a live,
+schema-validated MCP tool in the same session. No rebuild. No editor restart. The toolbox grows itself." and **6/** "one
+passthrough action that runs Python straight in the editor's environment". The board's build goal: `toolset.register`
+two custom Python MCP tools (`challenge_snap_to_ground`, `challenge_gamepass_set_status`, persisted under
+`Content/Python/ShovelToolsets/`), an asset census through `python.execute_script`, `shovel_reindex` +
+`project.audit_orphan_assets`, bandit-camp props placed with the new tool at (6000, 6000); end in PIE at `Camp`.
+The proof: both tools exist as files + in `toolset.list` + in `shovel_discover toolset` with their schemas, both are
+used on camera (11 floating props seated by one call; the board row flipped by one call and visible on the in-game
+Tab board), invalid calls are refused by the schema, and `toolset.reload` re-reads them from disk (the restart-free
+persistence proof — Day 11's launch confirms the auto-reload).
+
+**Session-start facts (verified 2026-09-24, read-only)**
+- The editor is a **fresh instance** (pid 20872, started 10:02:23; the Day 9 instance was shut down cleanly at 07:54 —
+  `LogExit: Editor shut down`, no crash: `crash_get_dump` shows only the 8-day-old Day 5 dump). `/health` ok, Shovel
+  0.31.0, 1696 actions, licence `valid` until 2026-10-15. The 54 Day 9 ghost packages are gone with the restart.
+- **The Claude-side Shovel MCP server is in editor-down mode**: only 13 proxy-local / on-disk tools are registered
+  (`project_query`, `source_query`, `cppreflect_query`, `decision`, `network`, `risk`, `build_*`, `crash_*`,
+  `profile_analyze`); `shovel_status`, `shovel_discover`, `editor_query`, `python_query`, `toolset_query`, `ai_query`,
+  `mesh_query`, `blueprint_query` are **not** available in this session yet (ToolSearch finds nothing). Step 0 reconnects;
+  if the live tools still do not appear, the user has to reconnect the `shovel` server (`/mcp`) — the only blocking step.
+- Engine symbols confirmed by `source.verify_symbols` (5.8): `UDataTableFunctionLibrary::ExportDataTableToJSONString`,
+  `FillDataTableFromJSONString`, `GetDataTableRowNames`, `GetDataTableColumnAsString` (+ `AddDataTableRow` /
+  `RemoveDataTableRow`, CustomThunk — assumed not callable from Python), `UGameplayStatics::BreakHitResult` /
+  `LoadGameFromSlot` / `SaveGameToSlot` / `CreateSaveGameObject`, `UKismetSystemLibrary::LineTraceSingle`,
+  `AActor::GetActorBounds`, `UEditorAssetLibrary::SaveLoadedAsset`, `UNavigationSystemV1::ProjectPointToNavigation`.
+  The character-placement skill reads a 5.7/5.8 Python `HitResult` with `hit.to_tuple()` (`[4]` location, `[9]` actor).
+- **Built-ins that already snap** (skills sweep): `mesh.snap_to_surface {actor_names, direction?}` (trace + normal
+  alignment), `mesh.settle_props {actor_names, seed?}`, `mesh.fill_volume {settle_to_support}`, `mesh.query_raycast
+  {start, end, channel?}`, `ai.project_point_to_navigation`. So `challenge_snap_to_ground` has to fill a documented gap:
+  seat the **bottom of the actor's bounds** (the built-in moves the pivot — recorded first, `day10_builtin_probe.json`),
+  **ground-only** hits (landscape / Mesh Partition — other props, foliage and the river plane are skipped), a **point
+  mode** that reports trace Z and navmesh Z together, a batch over an outliner folder with a per-actor report, one undo
+  transaction. Typed DataTable writes exist too (`blueprint.set_data_table_rows`, `add_data_table_row` with enum names)
+  → `challenge_gamepass_set_status` is the project-vocabulary verb: validates day / status, writes the row from Python,
+  mirrors it into the save slot (the `// ToDo Day 10` in `ChallengeSaveGame.h`), reads back.
+- `Content/Python/` does not exist yet (the register action creates `Content/Python/ShovelToolsets/`); `Scripts/` holds
+  three generator scripts; no `Tests/`. The on-disk project index is stale (`project.get_stats`: 354 assets,
+  `datatable_rows 0`) → `shovel_reindex` gives a before / after table.
+- Toolset contract (skill): `@shovel_tool(name, description, params={name:{type, required?, description?, default?,
+  enum?}})` on ONE function `fn(p: dict) → JSON`; `register {code, persist:true, overwrite:true}` (exactly one tool per
+  call; helpers in the same `code` are allowed), `list`, `get_source {name}`, `reload`, `unregister {name, delete_file}`;
+  the action is freeform → confirm with `shovel_discover {namespace:"toolset", action_name}`; runs sync on the game
+  thread; Python cannot call Shovel actions (only `unreal.*`).
+- Board widget rows (`UChallengeGamePassBoardWidget::Rebuild`): `RowsBox` child *i* = Day *i+1* (sorted), a
+  HorizontalBox with cells `SizeBox(Day)`, `SizeBox(Date)`, `TextBlock(BuildGoal)`, `SizeBox(Status "NOW"/"DONE"/
+  "BLOCKED"/"LOCKED")` → the smoke probe reads `RowsBox[9]` → child 3 → child 0 → `get_text()`. The board is opened
+  with `pawn.do_toggle_board()` (Day 6 probe) and `pc.get_editor_property('BoardWidget')` exposes the widget.
+- Day 9 carry-overs: 333 ms PIE frames (new instance — record `determinism.dt` on the first smoke), hearing untested
+  (Day 11), nav pocket under the dome (Day 13).
+
+## Deliverables
+
+### A. Custom tools (`toolset.register`, `persist:true` → `Content/Python/ShovelToolsets/<name>.py`)
+
+**A1. `challenge_snap_to_ground`** — the exact `code` string is written to `Saved/Generated/day10_toolset_snap.py`
+first (Write tool), then passed to `register`.
+| Param | Type | Default | Meaning |
+|---|---|---|---|
+| `actors` | array of strings | — | actor labels or names to snap |
+| `folder` | string | — | snap every actor in this outliner folder (e.g. `Challenge/EnemyCamp`) |
+| `point` | array `[x, y]` / `[x, y, z]` | — | query mode: report the ground under a point, move nothing |
+| (one of the three is required) | | | |
+| `mode` | enum `trace` / `navmesh` / `both` | `trace` | Visibility line trace from +`trace_height` down; navmesh = `NavigationSystemV1.project_point_to_navigation` (extent 50 × 50 × `trace_height`); `both` reports both, moves by trace |
+| `seat` | enum `bounds_bottom` / `pivot` | `bounds_bottom` | put the bottom of `get_actor_bounds` on the ground (the gap vs `mesh.snap_to_surface`) |
+| `ground_only` | bool | `true` | accept only hits on `Landscape*` / `LandscapeStreamingProxy` / `MeshPartition*` actors; any other hit actor joins the ignore list and the trace repeats (max 8 hops) |
+| `offset_z` | number | `0` | added after seating |
+| `align_to_normal` | bool | `false` | pitch / roll from the hit normal, yaw kept |
+| `trace_height` | number | `5000` | |
+| `dry_run` | bool | `false` | compute, do not move |
+| `transaction` | bool | `true` | wrap the moves in `unreal.ScopedEditorTransaction` |
+Body: resolve the actor set (`EditorActorSubsystem.get_all_level_actors()` matched by label / name / `get_folder_path()`);
+per actor: bounds (`get_actor_bounds(False)` → origin, extent → bottom offset = `loc.z − (origin.z − extent.z)`), trace
+(`SystemLibrary.line_trace_single(world, start, end, TRACE_TYPE_QUERY1, False, ignore=[batch…], DrawDebugTrace.NONE,
+True)` → `to_tuple()` / `GameplayStatics.break_hit_result`), ground filter, optional nav projection, target
+`z = ground_z + bottom_offset + offset_z`, `set_actor_location(new, False, False)` (+ `set_actor_rotation` when
+aligning); return `{count, moved, skipped, mode, seat, results:[{label, name, class, before, ground_z, nav_z, hit_actor,
+hit_class, is_ground, bounds_bottom_offset, after, delta_z, moved, reason}]}`; no match → raise with the labels seen.
+The code sketch from the design pass is kept in `day10_toolset_snap.py`; every `unreal.*` call it relies on is probed in
+step 1 before registering.
+
+**A2. `challenge_gamepass_set_status`** — `Saved/Generated/day10_toolset_status.py` → `register`.
+| Param | Type | Default | Meaning |
+|---|---|---|---|
+| `day` | integer 1..14 | required | row `Day%02d` |
+| `status` | enum `Locked` / `InProgress` / `Done` / `Blocked` | required | `EChallengeDayStatus` name |
+| `table` | string | `/Game/Challenge/Data/DT_GamePass` | |
+| `save` | bool | `true` | `EditorAssetLibrary.save_loaded_asset(table)` |
+| `mirror_to_save_slot` | bool | `true` | `ChallengeSlot` / user 0: `DayStatus[day−1] = enum index`, array grown to 14 from the table's current statuses; slot created (`create_save_game_object(unreal.ChallengeSaveGame)`) when absent |
+| `dry_run` | bool | `false` | report `previous` / `new`, write nothing |
+Body: load the table → `DataTableFunctionLibrary.export_data_table_to_json_string(table)` → `json.loads` → the row with
+`Name == "Day%02d"` → `previous = row["Status"]` → set → **refuse before writing** unless the list still has 14 rows and
+the row was found → `fill_data_table_from_json_string(table, json)` → verify `get_data_table_column_as_string(table,
+"Status")[day−1]` → save → mirror → return `{day, row_name, previous, status, status_index, table_written, saved,
+slot_mirrored, day_status, table}`. Fallback when the JSON export is not exposed to Python: rebuild the rows from
+`get_data_table_row_names` + `get_data_table_column_as_string` for the six columns (`Day`, `Date`, `Post`, `BuildGoal`,
+`Status`, `PlayerStartTag`). Safety net (design pass): `fill_data_table_from_json_string` empties the table before
+importing, so (i) before the first live write the table is duplicated to `/Game/Challenge/Data/DT_GamePass_Backup`
+(`EditorAssetLibrary.duplicate_asset`, deleted in step 7) and the export saved to `Saved/Generated/day10_dt_backup.json`,
+(ii) a failed read-back re-fills the exported JSON (rollback) and raises, (iii) enum spellings are compared
+prefix-/case-insensitively (`EChallengeDayStatus::Done` / `Done` / `In progress`). Last resort (the fill path is
+broken): the board flip goes through typed `blueprint.set_data_table_rows`, the finding is recorded — the tool is never
+allowed to leave the table empty.
+After the tool works: `Source/Challenge/Save/ChallengeSaveGame.h` line 28 `// ToDo Day 10` → pointer comment
+"written by the challenge_gamepass_set_status toolset (Day 10, `Content/Python/ShovelToolsets/`)" — a comment-only edit,
+no build (the DLL does not change; the next UBT cycle compiles it in).
+
+**Tool bodies (sketch — every call marked ⓟ is confirmed by the step-1 probe before `register`)**
+```python
+# challenge_snap_to_ground (helpers live in the same code string)
+GROUND = ("Landscape", "MeshPartition")
+def _trace(world, x, y, z, h, ignore, ground_only):            # → (loc, normal, actor) | None
+    for _ in range(8):
+        hit = unreal.SystemLibrary.line_trace_single(world, unreal.Vector(x, y, z + h), unreal.Vector(x, y, z - h),
+              unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, False, ignore, unreal.DrawDebugTrace.NONE, True)
+        b = unreal.GameplayStatics.break_hit_result(hit)        # ⓟ (blocking, overlap, time, dist, loc[4], impact, normal[6], …, actor[9], …)
+        if not b[0]: return None
+        loc, normal, actor = b[4], b[6], b[9]
+        if not ground_only or any(k in actor.get_class().get_name() for k in GROUND): return loc, normal, actor
+        ignore = list(ignore) + [actor]                          # a prop / foliage / the river plane → skip it, trace again
+    return None
+def _nav_z(world, x, y, z, h):                                   # ⓟ project_point_to_navigation(world, point, nav_data, filter, extent)
+    r = unreal.NavigationSystemV1.project_point_to_navigation(world, unreal.Vector(x, y, z), None, None, unreal.Vector(50, 50, h))
+    return r.z if r else None
+# per actor: origin, ext = actor.get_actor_bounds(False) ⓟ; bottom = loc.z - (origin.z - ext.z) (0 when seat == "pivot")
+#   new_z = ground.z + bottom + offset_z; actor.set_actor_location(Vector(x, y, new_z), False, False) ⓟ inside
+#   unreal.ScopedEditorTransaction("challenge_snap_to_ground") ⓟ; align_to_normal → set_actor_rotation(make_rot_from_zx(normal, fwd)) ⓟ
+# actors resolved from EditorActorSubsystem.get_all_level_actors() by get_actor_label() / get_name() / get_folder_path() ⓟ
+
+# challenge_gamepass_set_status
+STATUSES = ["Locked", "InProgress", "Done", "Blocked"]           # EChallengeDayStatus order = index = TArray<uint8> value
+ok, text = unreal.DataTableFunctionLibrary.export_data_table_to_json_string(table)   # ⓟ return shape (bool, str)
+rows = json.loads(text); row = next(r for r in rows if r.get("Name") == "Day%02d" % day)   # ⓟ "Name" key, "Status": "Done"
+# refuse (raise) unless ok and len(rows) == 14 and row found; previous = row["Status"]; row["Status"] = status
+# table.modify(); fill_data_table_from_json_string(table, json.dumps(rows)) ⓟ → read back get_data_table_column_as_string(table, "Status")[day-1]
+# save_loaded_asset(table, False) ⓟ; slot: load_game_from_slot("ChallengeSlot", 0) or create_save_game_object(unreal.ChallengeSaveGame) ⓟ
+#   arr = list(sg.get_editor_property("DayStatus")) grown to 14 from the Status column → arr[day-1] = STATUSES.index(status)
+#   sg.set_editor_property("DayStatus", arr) ⓟ (unreal.Array(int) if a plain list is refused) → save_game_to_slot(sg, "ChallengeSlot", 0)
+```
+
+**A3. Passthrough census** — `python.execute_script` (the tweet-6 proof), body kept as `Scripts/UE/asset_census.py`:
+`AssetRegistryHelpers.get_asset_registry().get_assets_by_path('/Game', recursive)` → per top folder (`/Game/Challenge/*`
+per sub-folder, `/Game/Characters`, `/Game/Input`, `/Game/LevelPrototyping`, `/Game/Imported/*`, `/Game/Tests`,
+`/Game/__ExternalActors__`, `/Game/__ExternalObjects__`): asset count by class, disk bytes (`/Game/…` →
+`Content/….uasset|.umap` via `Paths.project_content_dir()`), and the referencer-less assets (`AssetRegistry.get_referencers`)
+→ `Saved/Generated/day10_asset_census.json` + a markdown table for the log.
+
+**A4. Index + audit** — `project.get_stats` (before) → `shovel_reindex` (check `status: reindex_started`) → poll
+`get_stats` until `indexing:false` (≤ 3 min) → after (`assets`, `datatable_rows`, `BehaviorTree`, `BlackboardData`,
+`MetaSoundSource`, `SoundWave`, `SoundClass` deltas) → `day10_index_stats.json`; `project.audit_orphan_assets` (schema
+from `shovel_discover`) → `day10_orphan_audit.json`, reconciled with the census's referencer-less list. **Nothing is
+deleted** — `BP_ProbeBandit`, `BT_ProbePatrol`, the LevelPrototyping pack and the imports are orphans by design; the
+list goes to the Day 13 polish brief.
+
+**A5. Bandit-camp props** (folder `Challenge/EnemyCamp`, `bIsSpatiallyLoaded:false`, LevelPrototyping meshes, all
+spawned at **Z 600** so they float, then seated by ONE `challenge_snap_to_ground {folder:"Challenge/EnemyCamp",
+mode:"both"}` call — the on-camera moment). The patrol line y = 6000, x 5400..6600 (Day 11) stays clear; the fence
+has a 10 m gap in the middle for the approach from `PS_EnemyCamp` (6000, 2500).
+| Label | Mesh | (x, y) | Rotation / scale |
+|---|---|---|---|
+| `Camp_FireRing` | `SM_Cylinder` | (6000, 6350) | scale (1.6, 1.6, 0.25), `MI_PrototypeGrid_TopDark` |
+| `Camp_Log_W` / `Camp_Log_E` | `SM_Cylinder` | (5750, 6250) / (6250, 6250) | roll 90, yaw ±20, scale (0.3, 0.3, 1.8) |
+| `Camp_Crate_1/2/3` | `SM_Cube` | (5300, 6650) / (5400, 6710) / (5320, 6790) | yaw 10 / 35 / −15, scale 0.8 / 0.7 / 0.6 |
+| `Camp_Tent` | `SM_Ramp` | (6000, 6950) | yaw 180 (slope toward the fire), scale (2.5, 3.0, 1.8) |
+| `Camp_Barrel_1/2` | `SM_Cylinder` | (6650, 6700) / (6740, 6640) | scale (0.5, 0.5, 0.9) |
+| `Camp_Fence_W` / `Camp_Fence_E` | `SM_ChamferCube` | (5350, 5600) / (6650, 5600) | scale (3.0, 0.15, 0.6) |
+Then `editor.rebuild_navigation {}` → `shovel_get_async_job` polls (async job #2 for the ledger, `day10_nav_job.json`)
+→ `ai.project_point_to_navigation` at (5400, 6000) / (6000, 6000) / (6600, 6000) and `ai.test_path` (5400, 6000) →
+(6600, 6000) + Camp → EnemyCamp still true. Pines inside r 900 of (6000, 6000) that intersect a prop are removed (Day 8
+HISM pattern) — only if they do.
+
+**A6. `DT_GamePass`** — `Day10` `InProgress` at the start (typed `set_data_table_rows`, the last typed board write),
+`InProgress` again through the new tool (idempotent, `previous == status`), a `Blocked` → `InProgress` round trip
+for the read-back table, `Done` at the end through the tool.
+
+### B. Verification runs
+- **Day 9 regression** `day9_smoke.json` (14 rows; 13/14 + `noise_heard` warn expected) on the fresh instance;
+  `determinism.dt` recorded (28 ms expected; 333 ms → the Day 9 finding-6 checklist: `get_viewport_info`, `t.MaxFPS`,
+  `r.VSync`, RDP session state, before blaming anything).
+- **Smoke A** `day10_smoke_camp.json` (marker `CHALLENGE_DAY10A`, 8 s, `StartTag Camp`, the save slot is kept — it
+  carries the mirror): probe 1.5 s `pawn.do_toggle_board()`; probe 3 s prints `CHALLENGE_BOARD visible=True rows=14
+  day10=NOW` (from `RowsBox[9]`) and `CHALLENGE_SLOT len=14 day10=1` (`load_game_from_slot('ChallengeSlot', 0)
+  .get_editor_property('DayStatus')`); probe 4 s closes the board; walker east 4.5–5.5 s. Rows: `music_on_final`,
+  `player_hp eq 100 always`, `vel.len gt 50 ever`, `respawns eq 0 always`, `must_present` [`CHALLENGE_BOARD … day10=NOW`,
+  `CHALLENGE_SLOT len=14 day10=1`, `GamePassBoard built: 14 rows`], `must_absent` [`Respawned`], `no_error`.
+- **Smoke B** `day10_smoke_enemycamp.json` (marker `CHALLENGE_DAY10B`, 10 s, `StartTag EnemyCamp`): probe 1 s traces
+  down from every `Camp_*` actor's bounds bottom (ignoring itself) and prints `CHALLENGE_PROPS n=11 seated=11
+  max_gap=… min_gap=…` (seated = |gap| ≤ 3 cm) and `CHALLENGE_NAV patrol_ok=3/3` (`project_point_to_navigation` on the
+  patrol line in the PIE world = Dynamic runtime navmesh); walker north 1.5–5 s (Day 8 pattern: sample `pos` =
+  `player_pawn` `RootComponent.RelativeLocation` → `pos.y gt 3200 final`, `vel.len gt 50 ever`); `player_hp eq 100
+  always`; `must_present` [`seated=11`, `patrol_ok=3/3`]; `no_error`.
+- Screenshots (`Saved/Screenshots/Challenge/`): `day10_01_props_floating.png` (editor camera (6000, 4700, 900) →
+  `look_at` (6000, 6400, 100)), `day10_02_props_seated.png` (same camera after the tool), `day10_03_pie_enemycamp.png`
+  (PIE at `EnemyCamp`, `set_control_rotation` yaw 90 — the camp 35 m north), `day10_04_pie_camp_board.png` (PIE at
+  `Camp`, HUD, Tab board open — Day 10 DONE), `day10_05_pie_camp.png` (board closed; PIE stays running).
+
+### C. Files (`Saved/Generated/` unless noted)
+`day9_regression_report_<id>.json`, `day10_python_probe.json` (step 1 dry runs), `day10_toolset_snap.py`,
+`day10_toolset_status.py`, `day10_toolset_list.json` (`toolset.list` + both `shovel_discover` schemas + `get_source`
+read-backs + `reload`), `day10_builtin_probe.json`, `day10_snap_result.json`, `day10_status_calls.json` (every tool
+call incl. the two refused ones + `get_data_table_rows` read-backs), `day10_dt_backup.json` (the export before the first
+write), `day10_asset_census.json`, `day10_index_stats.json`, `day10_orphan_audit.json`, `day10_props.json` (spawn
+manifest + `get_actor_info` read-backs), `day10_nav_job.json`, `day10_smoke_camp.json`, `day10_smoke_enemycamp.json`,
+`day10_probe_board.py`, `day10_probe_props.py`, `day10_probe_walk_north.py`, `day10_smoke_report_<id>.json` ×2;
+`Scripts/UE/asset_census.py`; `Content/Python/ShovelToolsets/{challenge_snap_to_ground,challenge_gamepass_set_status}.py`
+(written by Shovel).
+
+### D. Docs / memory
+- `Docs/challenge-game-pass.md`: row 10 ✅ + date; geography row "Bandit camp props" (11 actors, the fence gap, the
+  patrol line clear, ground Z at (6000, 6000)); Day 10 brief "Done" pointer; **Since Day 10** notes — Day 11 (props exist:
+  keep the TargetPoints on y 6000; `challenge_snap_to_ground {point}` for the bandits' spawn Z; the tools auto-reload at
+  launch → `toolset.list` is the first call = the persistence proof; the board flips go through
+  `challenge_gamepass_set_status` from now on), Day 12 (`challenge_snap_to_ground` for `NPC_Ranger` / the concept board),
+  Day 13 (`Content/Python/ShovelToolsets/*.py` vs the cook — check `pipeline.release_readiness`; the orphan list as the
+  cleanup candidates; add both Day 10 smokes to the suite), Day 14 (the seated props in the chase shot); protocol
+  paragraph "**Custom tools** (Day 10)"; Day 10 log (deliverables, how it went, actions per namespace, the built-in vs
+  custom table, the census table, the index before / after table, the async-job #2 table, both smoke tables, carry-over
+  findings); claim-ledger row 10 (files + `toolset.list` + the discover schemas); registry rows.
+- `Docs/challenge-game-pass-plan.md`: append this section as "# Day 10 execution plan" + Outcome; Day 10 brief pointer.
+- Memory: `challenge-game-pass-sessions.md` (Day 10 done; next Day 11 = `BP_Bandit`, `GA_BanditStrike`, `BT_Bandit`
+  from spec, `AIC_Bandit`, TargetPoints + 3 bandits at the camp, PIE at `EnemyCamp`; the two tools), `shovel-environment-
+  quirks.md` (Day 10 findings), `MEMORY.md` hooks.
+
+## Steps (in order)
+
+**0. Reconnect + start protocol** — ToolSearch reload of `shovel_status` / `shovel_discover` / `toolset_query` /
+`editor_query` / `python_query` / `ai_query` / `mesh_query` / `blueprint_query` / `project_query` / `foliage_query` /
+`pie_query` / `shovel_get_async_job` / `shovel_reindex`; still missing → tell the user to reconnect `shovel` in `/mcp`
+and wait. `shovel_status` (0.31.0, licence valid, `server_running`) → `shovel_discover` for `toolset` (`register`, `list`,
+`get_source`, `reload`), `project.audit_orphan_assets`, `mesh.snap_to_surface`, `mesh.spawn_actor`, `mesh.get_actor_info`,
+`editor.rebuild_navigation`, `foliage` (instances in radius) → `list_dirty_packages` (expect 0) → `set_data_table_rows
+Day10 InProgress` + `save_packages [DT]` → **Day 9 regression** → `summarize_smoke.py` → 13/14 + warn, `determinism.dt`.
+
+**1. Passthrough dry runs** (`python.execute_script` ×3, results → `day10_python_probe.json`): (a) the `HitResult`
+shape (`to_tuple()` index map, attribute access, `break_hit_result`), a Visibility trace at (6000, 6000, 3000) → the
+ground Z + hit actor class, `project_point_to_navigation` there, `get_actor_bounds` on `Checkpoint_EnemyCamp`,
+`unreal.ScopedEditorTransaction`, `EditorActorSubsystem` label / folder lookups; (b) `export_data_table_to_json_string
+(DT_GamePass)` → the JSON shape (row `Name`, `Status` spelling) → a no-change `fill_data_table_from_json_string` round
+trip → `get_data_table_rows` unchanged, `get_data_table_column_as_string(DT, "Status")`; (c) `load_game_from_slot
+('ChallengeSlot', 0)` → `DayStatus` today, `unreal.ChallengeSaveGame` exposure, `unreal.Array(int)` assignment.
+
+**2. Register** — Write `day10_toolset_snap.py` → `toolset.register {code, persist:true}` → `shovel_discover
+{namespace:"toolset", action_name:"challenge_snap_to_ground"}` → `toolset.list` → Bash `ls Content/Python/ShovelToolsets`
+→ `challenge_snap_to_ground {point:[6000, 6000], mode:"both"}` (query mode: ground Z + nav Z). Write
+`day10_toolset_status.py` → `register` → discover → `{day:10, status:"InProgress", dry_run:true}` → `{day:10,
+status:"InProgress"}` → `{day:10, status:"Blocked"}` → `{day:10, status:"InProgress"}` → `blueprint.get_data_table_rows
+{row_name:"Day10"}` after each + the slot's `DayStatus` → the two refusals `{day:15}` and `{status:"Finished"}` →
+`day10_status_calls.json`; `get_source` ×2 → `day10_toolset_list.json`.
+
+**3. Built-in comparison** — `mesh.spawn_actor Probe_Cube` (`SM_Cube`, (6000, 5200, 600), folder `Challenge/EnemyCamp`)
+→ `get_actor_info` (bounds) → `mesh.snap_to_surface {actor_names:["Probe_Cube"]}` → `get_actor_info` (where did the
+pivot / the bounds bottom land?) → lift back to Z 600 → `challenge_snap_to_ground {actors:["Probe_Cube"]}` →
+`get_actor_info` → `day10_builtin_probe.json` → delete the probe.
+
+**4. Props** — `mesh.spawn_actor` ×11 (§A5) → `day10_props.json` → camera + `day10_01` → `challenge_snap_to_ground
+{folder:"Challenge/EnemyCamp", mode:"both"}` → `day10_snap_result.json` → `day10_02` → `get_actor_info` ×3 spot checks
+→ foliage check → `editor.rebuild_navigation {}` → polls → `day10_nav_job.json` → nav projections + `test_path` ×2
+→ `list_dirty_packages` → `save_packages` (the props' external packages + the nav data + the map).
+
+**5. Census + index** (§A3, §A4) → `day10_asset_census.json`, `day10_index_stats.json`, `day10_orphan_audit.json`;
+`Scripts/UE/asset_census.py` saved.
+
+**6. Smokes** — A then B (§B) → `poll_pie_smoke` → `summarize_smoke.py` → both `ok:true`; then `toolset.reload` →
+`toolset.list` (both persisted tools back) → appended to `day10_toolset_list.json`.
+
+**7. End protocol** — `save_packages` → `validate_map` (`pie_ready`, `nav_built`) → `list_errored_blueprints` →
+`challenge.StartTag EnemyCamp` → `start_pie` → `set_control_rotation` yaw 90 → `day10_03` → `stop_pie` →
+`challenge_gamepass_set_status {day:10, status:"Done"}` (+ read-back) → `challenge.StartTag Camp` → `start_pie` →
+Python `do_toggle_board()` → `capture_viewport {include_hud:true}` `day10_04` → toggle back → `day10_05`; PIE stays.
+
+**8. Docs + memory (§D).** **9.** Append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Verification (what "done" means)
+- `toolset.list` shows both tools `persisted:true`; both files exist under `Content/Python/ShovelToolsets/`;
+  `shovel_discover` returns each tool's param schema; `toolset.reload` brings both back; the two invalid calls are
+  refused with schema errors.
+- `challenge_snap_to_ground`: query mode returns ground + nav Z at (6000, 6000); all 11 props seated (|gap| ≤ 3 cm,
+  `is_ground:true`, report saved); the built-in comparison recorded; navmesh rebuilt as async job #2; the patrol line
+  projects and paths; Camp → EnemyCamp still reachable.
+- `challenge_gamepass_set_status`: Day10 InProgress → Blocked → InProgress → Done with `get_data_table_rows` read-backs,
+  `ChallengeSlot.sav` `DayStatus[9]` mirrors each write, the Tab board shows Day 10 NOW (smoke A) and DONE (`day10_04`).
+- Census JSON + table; index after `shovel_reindex` counts the Day 9 assets (`datatable_rows` > 0); orphan audit saved,
+  nothing deleted.
+- Day 9 regression 13/14 + warn; smokes A and B `ok:true`; `validate_map` clean; no errored Blueprints; PIE running at
+  `Camp` with the HUD; `DT_GamePass` Day10 = Done.
+
+## Risks / fallbacks
+- **Live tools never register in this session** → blocking; the user reconnects the server. Nothing else needs a restart
+  (no C++ today; the header edit is a comment).
+- **`toolset` namespace missing** (authoring disabled in Project Settings → Shovel → Modules) → report; a restart would
+  be needed — the user decides.
+- **`register` param vocabulary** (`array` / `object` types unsupported) → `actors` as a comma-separated string, `point`
+  as `"x,y"`; the discover output decides.
+- **`export_data_table_to_json_string` not exposed** → the column-rebuild fallback; **fill fails** → the tool refuses
+  with the backup saved, typed `set_data_table_rows` does the board flip, finding recorded.
+- **HitResult reading** → the step-1 probe settles `to_tuple()` vs `break_hit_result` (index map printed with types),
+  whether a miss returns `None` or a struct with `blocking_hit=false`, the World Partition landscape's hit class
+  (`LandscapeStreamingProxy`), `set_actor_location` returning a HitResult (read the location back), and whether
+  `register` accepts `params=PARAMS` or needs the dict inline in the decorator; the landscape blocks Visibility (the
+  boulder rolled on it on Day 7); `ground_only` keeps foliage / props / the river plane out. The crag's editor sections
+  are "Missing" (Day 8) — a trace there may pass through; `mode:"navmesh"` is the fallback, irrelevant at the camp.
+- **333 ms frames persist** → the finding-6 checklist, smokes stay probe-based (not frame-sensitive).
+- **Foliage disagreement** (Day 8 finding 8) → remove pines only where a prop intersects one; otherwise leave them.
+- **Scope**: no `BP_Bandit` / `BT_Bandit` (Day 11), no UBT cycle, no `git add/commit`, `.md` only under `Docs/`, no
+  deletions from the orphan audit, the probe bandit stays runtime-only.
+
+**Outcome (2026-09-24)** — executed as planned with these deviations: (1) the live tools only came back after the
+user's `/mcp` reconnect (the server had booted in editor-down mode with the fresh editor; ToolSearch reloads never
+refreshed it); (2) the three passthrough dry runs rewrote the tool sketches before registering — `HitResult` is
+`to_tuple()`-only (no attributes, no `break_hit_result`), a miss is `None`, `k2_project_point_to_navigation` does not
+exist and `project_point_to_navigation` echoes the query point on failure, `TRACE_TYPE_QUERY1` is deprecated,
+`DateTime.utc_now` is missing; (3) the DataTable backup first ran while the regression PIE was still up
+(`EditorAssetLibrary.load_asset` → None in play mode) and was re-taken; (4) the status tool's `enum` is not enforced by
+the validator (both invalid calls were refused by the tool body; a missing `day` by the validator); (5) the built-in
+`mesh.snap_to_surface` floats the base-pivot probe cube 50 cm (pivot = hit + half-height), the custom tool seats the
+bounds bottom — the logs (−15) and fences (−30) show the same gap in the folder run; (6) smoke A's board probe was
+swallowed by the harness's `.py`-token path heuristic (comment fixed, re-run 7/7); smoke B's walker stopped on the
+`Checkpoint_EnemyCamp` pillar (angled to (6500, 3600), re-run 6/6); (7) `shovel_reindex` is incremental only and
+`datatable_rows` stayed 0; the orphan audit's cursor overlaps and includes every plugin root — nothing deleted;
+(8) foliage: 0 instances loaded near the camp in the editor, so no pine was removed. Day 9 regression 13/14 + warn at
+29 ms frames. Async job #2 `job_50716656-4bbc-1014-962d-4c872a744386` completed in 0.26 s. PIE left at `Camp`,
+`DT_GamePass` Day10 = Done through the tool, `DayStatus[9]` = 2. (9) `capture_viewport {include_hud:true}` at
+1280×720 cropped the composited board — `day10_04` / `day10_05` were captured at the native 2529×2742.

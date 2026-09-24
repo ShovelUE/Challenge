@@ -25,7 +25,7 @@ public:
 	float Health = 100.f;
 
 	/** One EChallengeDayStatus per calendar day (index 0 = Day 1). */
-	// ToDo Day 10: written by the challenge_gamepass_set_status toolset alongside DT_GamePass.
+	// Written by the challenge_gamepass_set_status toolset alongside DT_GamePass (Day 10, Content/Python/ShovelToolsets/).
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category = "SaveData")
 	TArray<uint8> DayStatus;
 
