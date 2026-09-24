@@ -80,7 +80,7 @@ session, read those files directly.
 | Tool | Purpose |
 |------|---------|
 | `crash.get_dump` | Returns `{ has_fresh_dump, is_fresh, crash_origin, known_issue, top_module, timestamp_iso, age_hours, editor_alive, editor_pid, has_dump, live_crash, crash_context_xml }` — headline verdict first. `live_crash` carries `stack_text`, `error_message`, `recent_log[]`, `allow_restart_on_crash`. **Read `has_fresh_dump`, not `has_dump`**: `has_dump` only means a dump FILE exists, which stays true forever after any past crash; `has_fresh_dump` (≤24 h old and belonging to this session) is what says a crash just happened. Pass `compact:true` for a ~1 KB summary (no XML/recent_log, top 25 frames) instead of the full ~16 KB. **Check `known_issue` before you read the stack** — see below. |
-| `crash.restart_editor` | Kills the dead editor pid and spawns a fresh one with the project re-opened. Param: `force` (bool, default false). Returns `{ refused, reason, restarting, stopped_pie, killed_old_pid, new_pid, ready }`. Ends a live PIE session before it signals the old pid (`stopped_pie`) — a PIE world that survives to the exit purge crashes the editor a second time on the way out. Does NOT save — the editor is already dead, so anything unsaved from that session is gone (unlike `editor.restart`, which force-saves). `ready` is the readiness signal — see "After restart — readiness" below. Refuses when `live_crash.json` is missing OR `allow_restart_on_crash` is false OR `crash_origin != "game"` (unless `force: true`). |
+| `crash.restart_editor` | Kills the dead editor pid and spawns a fresh one with the project re-opened. Param: `force` (bool, default false). Returns `{ refused, reason, restarting, stopped_pie, killed_old_pid, new_pid, ready }`. Ends a live PIE session before it signals the old pid (`stopped_pie`) — a PIE world that survives to the exit purge crashes the editor a second time on the way out. Does NOT save — the editor is already dead, so anything unsaved from that session is gone (unlike `editor.restart`, which force-saves). `ready` is the readiness signal — see "After restart — readiness" below. Refuses when `live_crash.json` is missing OR `allow_restart_on_crash` is false OR `crash_origin != "game"` (unless `force: true`). Also refuses when a `build.run` for this project is still running, or when the last one FAILED — relaunching then hangs on UE's "Missing Modules" dialog, which fires before the plugin loads and can't be auto-dismissed. `force: true` overrides that gate too. The gate reads the newest build job for the project from any session, so fix the build (or `build.run` again) rather than retrying blind. |
 
 ### Decision rule (before calling `crash.restart_editor`)
 
@@ -123,7 +123,8 @@ a session log that just stops — no trailing `LogExit: Exiting.` → `Log file 
 `crash.restart_editor` already blocks up to 120s polling the editor's `/health`
 endpoint, then returns `ready`. Just read it:
 - `ready: true` → editor back + MCP answering. Proceed.
-- `ready: false` → 120s elapsed, server never came up. Real failure — report it, don't bash-loop.
+- `ready: false` → 120s elapsed, server never came up. Real failure — report it, don't bash-loop. If it has `toolchain_diagnosis`, UE died at startup behind a dialog (see Toolchain below), so report that.
+- Refused with `toolchain` → the editor would fail to start. Apply the fixes (below), then retry. `force:true` skips the check.
 
 Do NOT poll `~/.shovel/instances/` to detect readiness. The sentinel
 `shovel-<pid>.json` is written when the editor *binds its port*, before the MCP
@@ -576,6 +577,12 @@ Always emitted (empty `[]` when none). `already_active` short-circuit also emits
 - **Include errors:** `source_query("get_include_path", symbol="AActor")` — returns the header to include. Works offline too.
 - **Live Coding limits:** Header changes (members, layout) need UBT — run it via the `build.run` MCP tool (not `Build.sh` directly; it takes the shared compile lock), then `editor.restart`. Only `.cpp` body changes work via `trigger_build`.
 - **Package errors:** `CreatePackage` with same path returns existing in-memory package.
+- **Editor won't start after an OS/Xcode update.** Log shows `Message dialog closed … text: Xcode Metal Compiler error: … missing Metal Toolchain`, then `RequestExit(1)`. Cause: MetalRHI checks `xcode-select -p`, `xcodebuild -license check` and `xcrun -sdk macosx metal -v` at PreRHIInit, before plugins load. The proxy checks the same things:
+  - While the editor is down, every tool error carries `toolchain_diagnosis` (`last_launch_dialogs[]` from the editor log, plus `preflight.issues[]`).
+  - Safe fixes start on their own: `xcodebuild -downloadComponent MetalToolchain`, and `xcode-select --install`, whose dialog the user clicks.
+  - sudo fixes are returned as commands for the user: `sudo xcodebuild -license accept`, `sudo xcode-select -s …`, `sudo xcodebuild -runFirstLaunch`.
+  - Windows equivalent: a missing VC++ runtime (`vc_redist_missing`). The proxy starts `Engine/Extras/Redist/en-us/UEPrereqSetup_x64.exe`, which shows a UAC prompt.
+- **"Platform Mac is not a valid platform" (UBT).** Xcode is newer than the engine's `Engine/Config/Apple/Apple_SDK.json` MaxVersion (UE 5.7: 26.9.0, UE 5.8: 27.9.0). This affects builds only; the editor still runs. `build.run` reports `xcode_version_unsupported` (warning) and still builds: with `DEVELOPER_DIR` if an in-range `Xcode*.app` exists, else with env `MacManualSDKSetup='{"Sdk":"<cap>"}'` (UBT takes it as the installed version; unsupported compiler, so new clang errors possible). Refused only for Xcode below Min or `SHOVEL_XCODE_SDK_OVERRIDE=0`. Don't edit the engine's JSON.
 
 ## Tips
 

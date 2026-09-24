@@ -6,8 +6,10 @@
 #include "GameFramework/PlayerController.h"
 #include "ChallengePlayerController.generated.h"
 
+class UAudioComponent;
 class UChallengeGamePassBoardWidget;
 class UInputMappingContext;
+class USoundBase;
 class UUserWidget;
 
 UCLASS()
@@ -38,11 +40,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "UI")
 	bool IsGamePassBoardVisible() const { return bBoardVisible; }
 
-	// ToDo Day 9: AmbientMusic (UAudioComponent) started on possess.
+	/** 2D ambient bed started once on possess (Day 9 assigns MS_WindLoop; Day 12's campfire music can duck it). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Audio")
+	TObjectPtr<USoundBase> AmbientMusic;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Audio", meta = (ClampMin = "0", ClampMax = "1"))
+	float AmbientMusicVolume = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Audio", meta = (ClampMin = "0"))
+	float AmbientMusicFadeIn = 3.f;
+
+	/** Player action: start the ambient bed (no-op while it plays or when AmbientMusic is unset). */
+	UFUNCTION(BlueprintCallable, Category = "Challenge|Actions")
+	virtual void StartAmbientMusic();
+
+	UFUNCTION(BlueprintCallable, Category = "Challenge|Actions")
+	virtual void StopAmbientMusic(float FadeOut = 1.f);
+
+	UFUNCTION(BlueprintPure, Category = "Audio")
+	bool IsAmbientMusicPlaying() const;
+
+	/** Mirrors the component state for samplers (true from StartAmbientMusic until StopAmbientMusic). */
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Audio")
+	bool bAmbientMusicPlaying = false;
 
 protected:
 	virtual void SetupInputComponent() override;
 	virtual void OnPossess(APawn* InPawn) override;
+
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Audio")
+	TObjectPtr<UAudioComponent> AmbientMusicComponent;
 
 	UPROPERTY(Transient, BlueprintReadOnly, Category = "UI")
 	TObjectPtr<UUserWidget> HUDWidget;

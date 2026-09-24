@@ -9,7 +9,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectTypes.h"
+#include "Kismet/GameplayStatics.h"
 #include "Perception/AISense_Hearing.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 
 AChallengeCharacterBase::AChallengeCharacterBase()
@@ -91,6 +93,12 @@ int32 AChallengeCharacterBase::PerformMeleeSweep(float Range, float Radius, floa
 		{
 			Victim->ApplyHealth(-FMath::Abs(Damage));
 		}
+	}
+
+	// Attached to the root so Shovel's sound → perception binding sees an owning actor (Day 9).
+	if (AttackSound)
+	{
+		UGameplayStatics::SpawnSoundAttached(AttackSound, GetRootComponent());
 	}
 
 	// Attack noise for AI hearing (Day 9 perception, Day 11 investigate branch).

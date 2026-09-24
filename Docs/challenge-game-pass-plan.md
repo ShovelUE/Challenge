@@ -306,6 +306,7 @@ Kick `source.trigger_reindex` (background). Write `EditorStartupMap`/`GameDefaul
 ### Day 7 — Fri 09-11 — setup speed: a useful Blueprint in under 90 s
 `BP_Boulder` from spec (StaticMesh sphere + Box trigger; BeginOverlap → `SetSimulatePhysics` + `AddImpulse` downhill; `ReceiveHit` → `ApplyHealth(-30)` + `MakeNoise`), `auto_layout`, placed on the slope at (6000, −16000); PowerShell stopwatch time recorded in the doc.
 **End**: smoke — walk into the trigger → `player_hp lt 100 ever`; PIE at `Boulder`.
+→ **Detailed, verified execution plan for this day: see "Day 7 execution plan" at the end of this file** (supersedes the above: the trap is graph-only — collision set at BeginPlay, three native events via `add_event_node`, `Armed`/`Released` guards, `YZPlane` rail; the smoke samples the trap actor `BoulderTrap` and expects one −30 hit; the `Boulder` PlayerStart is created today).
 
 ### Day 8 — Sat 09-12 — Mesh Partition cave in the same map
 **Pre-flight**: `.uproject` add `MeshPartition` (+ `MeshTerrainMode` editor-only for the on-camera mode UI) → `editor.restart`. Rock material `M_RockTriplanar` (`WorldAlignedTexture` function fed by Rock030 textures). Tunnel mesh `mesh.create_pipe_network {path_points:[[12000,11200,150],[12000,12800,220],[12600,14100,260],[13900,14300,330]], radius:230, segments:16, ball_joints:true, joint_radius_scale:1.7, save_path:"/Game/Challenge/Terrain/SM_CaveTunnel"}` → `get_mesh_info` (pivot absolute or re-centred?).
@@ -322,12 +323,14 @@ Kick `source.trigger_reindex` (background). Write `EditorStartupMap`/`GameDefaul
 10. Nav for Day 11: `ai.add_nav_bounds_volume` (see geography) → `editor.rebuild_navigation` → `ai.project_point_to_navigation [12600,14100,60]`, `ai.analyze_navigation_coverage`. If the MegaMesh does not contribute, set `bCanEverAffectNavigation` on its sections.
 11. Flythrough `sequencer.create_sequence LS_CaveFly {duration:8, camera_name:"Cam_Cave"}` + keys at t 0/2.5/4.5/6.5/8 from (12000, 8000, 900) into the chamber (13800, 14300, 330); `add_camera_cut`; `open_sequence` + `play`.
 **End**: smoke — W held 1–6.5 s from `Cave`, `sample_spec pz = player_pawn RootComponent.RelativeLocation`, expect `pz.z gt -150 always` (never fell through), `pz.y gt 12000 final` (inside the tunnel); PIE at `Cave`. **Riskiest**: boolean semantics/param names on the MegaMesh — fallback tunnel = `/Engine/BasicShapes/Cube` scaled (40, 8, 6).
+→ **Detailed, verified execution plan for this day: see "Day 8 execution plan" at the end of this file** (supersedes the above: the cave-site floor is flat at Z ≈ −20, so the dome/tunnel/chamber heights are re-derived; all 13 `meshterrain` actions are exercised — 11 on `CragTerrain`, `import_heightmap_terrain` and `convert_mesh_to_terrain` on two side terrains; the walker skirts the `Checkpoint_Cave` post; nav bounds stay on Day 9).
 
 ### Day 9 — Sun 09-13 — infrastructure: AI controller, navmesh (async jobs), audio foundation
 1. C++: `AChallengeAIController`, `BTTask_ChallengeMeleeAttack`, `BTTask_ChallengeNextPatrolPoint`, PC `AmbientMusic`. C++ cycle.
 2. Nav: `ai.set_navmesh_config {RuntimeGeneration:"Dynamic"}` (WP-safe), nav bounds volume from geography, `editor.rebuild_navigation` → poll `shovel_get_async_job` (the tasks-extension story), `ai.test_path Camp→EnemyCamp→Cave`, `editor.validate_map` nav tiles > 0.
 3. Audio: `audio.create_sound_class` Master/SFX/Music/Voice, `create_sound_submix`, `create_sound_attenuation ATT_Default` (600–2500 cm), wind + river ambient via `audio.create_looping_ambient_metasound` / `create_synthesized_tone`, `audio.bind_sound_to_perception` on the attack sound.
 **End**: smoke — `validate_map.nav_built`, ambient actor present; PIE at `Camp`.
+→ **Detailed, verified execution plan for this day: see "Day 9 execution plan" at the end of this file** (supersedes the above: `set_navmesh_config` has no runtime-generation parameter, the navmesh runs as `editor.rebuild_navigation` → `shovel_get_async_job`, a runtime-spawned `BP_ProbeBandit` with `BT_ProbePatrol` proves the controller + tasks in a typed smoke, the audio foundation includes wind / river / whoosh MetaSounds and the perception binding).
 
 ### Day 10 — Mon 09-14 — Thread #2: the toolbox grows itself
 1. `toolset.register` `challenge_snap_to_ground` (line-trace placement) and `challenge_gamepass_set_status` (writes a DT_GamePass row) → persisted under `Content/Python/ShovelToolsets/`; `toolset.list`.
@@ -1392,3 +1395,753 @@ Timeline: `InitGame` loads the slot written by smoke A → spawn at `Ford` (cvar
 - **Ground at the north-bank starts is uneven** (spurs) → raycast Z per location; if a start is on a slope > 30° move it 500 cm along Y and note it.
 - **Save slot leaks into later days** → by design; `Challenge.ResetSave` and every smoke's `challenge.StartTag` keep the tests deterministic (documented in the protocol).
 - **WP `save_level`/`save_packages` stall** → wait, re-poll `shovel_status`, never relaunch. Licence lapses → `shovel_reload_license`; if still invalid, finish the file-only work (C++, docs) and report.
+
+# Day 7 execution plan (session 2026-09-23, after Day 6)
+
+> The full 14-day master plan (briefs + the Day 2–6 execution plans) lives in `Docs/challenge-game-pass-plan.md`.
+> This file holds only the current day. After approval this section is appended to the Docs copy (step 10).
+
+## Context
+
+Day 7 is the calendar's **"setup speed"** media day (Fri 09-11): a real-time, no-cuts clip with an on-screen
+timer — "zero to first AI-built Blueprint in under 90 s". The proof in this project: **`BP_Boulder`**, a
+physics trap built entirely from a Shovel spec (no C++ today): a 3 m stone sphere resting on the south wall
+foot at (6000, −16000); when the player walks into a box trigger 22 m downhill of it, the sphere starts
+simulating, gets a velocity impulse downhill (+Y, toward the river and the player), and the first hit on a
+`ChallengeCharacterBase` costs 30 HP and reports a noise (Day 9/11 AI hearing). The stopwatch time from the
+first Blueprint call to the compiled, placed actor is recorded in the board. The day also creates the
+`Boulder` PlayerStart (6000, −12000) yaw −90 (facing the slope) that the geography table has reserved
+since Day 1, and ends in PIE there. Day 13 re-runs today's smoke; Day 14 does not film here.
+
+**Session-start facts (verified 2026-09-23, read-only)**
+- **Editor is closed**: no `UnrealEditor` process, `/health` refuses; `Saved/Logs/Challenge.log` ends with a clean
+  `LogExit: Exiting` (2026-09-17 00:07). No fresh crash dump (`live_crash.json` is the Day 5 rehearsal, 09-16).
+- **Licence**: with the editor down the proxy exposes only its 14 local tools and refuses `project_query` /
+  `source_query` with *"This Shovel license is not valid"*. The Day 3 plan recorded `expires_at 2026-09-15`,
+  `grace_until 2026-09-20`; Day 6 (09-16) still saw `valid`. Whether the plugin re-validates on launch is only
+  knowable after the relaunch → **step 0 gates the whole day on `shovel_status`** (protocol item 2).
+- Git clean at `d248589 day 6`; `Binaries/Win64/UnrealEditor-Challenge.dll` = the Day 6 bake (09-16 07:34) → no
+  build needed; `Saved/SaveGames/ChallengeSlot.sav` exists (checkpoint `Ford` from Day 6 → a PIE without
+  `challenge.StartTag` spawns at `Ford`; every smoke/PIE today sets `challenge.StartTag Boulder`).
+- `Content/Challenge/Blueprints/` holds only `Interactables/` (BP_Campfire, BP_Checkpoint, BP_GamePassBoard);
+  no `Traps/`, no `BP_Boulder`, no `PS_Boulder`. Day 6 left 5 PlayerStarts (Camp, Campfire, Ford, EnemyCamp, Cave).
+- The pine band (`FT_Pine`, |y| 25–300 m) covers the whole boulder slope; the editor cannot remove WP foliage
+  (Day 6 ToDo 6 — `remove_foliage_in_radius` removed 0 because the foliage cells are unloaded).
+
+## Verified facts that shape the day (Day 3 findings + UE 5.8 API)
+
+| Fact | Consequence |
+|---|---|
+| `build_blueprint_from_spec` node types: `CallFunction, VariableGet, VariableSet, CustomEvent, Branch, Sequence, MacroInstance, DynamicCast, Self, …`; pass-through keys `position, function_name, target_class, variable_name, cast_class, …`; **no native override events** (Day 3 ToDo 1) — `add_event_node {event_name}` (alias table: `BeginOverlap` → `ReceiveActorBeginOverlap`) + `connect_pins_bulk` bridge them; `components[]` = `{name, class}` (no `parent` onto native components — Day 3 ToDo 2; a plain-Actor BP has none) | three native events created first (`BeginPlay`, `BeginOverlap`, `Hit` → `ReceiveHit`; reconcile the alias names with `shovel_discover blueprint add_event_node` on camera-off rehearsal), everything else from the spec, one `connect_pins_bulk` bridge |
+| Pin names case-insensitive; exec pins `execute`/`then`; `Branch` (`K2Node_IfThenElse`) pins `Condition`, `then` (True), `else` (False); DynamicCast output `As<Display Name>` with spaces → **`AsChallenge Character Base`**; `ReceiveHit` outputs `MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit`; `ReceiveActorBeginOverlap` output `OtherActor` | connection names below; a wrong name returns the pin list → re-issue with `connect_pins` |
+| `UPrimitiveComponent::SetSimulatePhysics(bool)`, `AddImpulse(FVector Impulse, FName BoneName, bool bVelChange)` (`bVelChange=true` → a velocity change in cm/s, mass-independent), `SetConstraintMode(EDOFMode::Type)` (`YZPlane` = rail along world Y/Z, roll about X), `SetNotifyRigidBodyCollision(bool)` (required for hit events from a **simulating** body), `SetCollisionProfileName(FName)`; `AActor::MakeNoise(Loudness, NoiseInstigator, NoiseLocation, MaxRange, Tag)` is `BlueprintCallable, BlueprintProtected` (callable from the owner's own graph) — all BlueprintCallable, none deprecated (re-confirm with `verify_symbols` once the licence is back) | the whole trap is graph-only: collision setup at `BeginPlay`, release on overlap, damage on hit — no component struct properties (`BodyInstance.*`) to ImportText |
+| `AActor::DispatchBlockingHit` notifies **both** actors, so a pawn walking into the resting sphere would fire `ReceiveHit` too | the hit path is gated by an `Armed` bool that only the release sets |
+| A simulating child component detaches from its parent (keeps world) | `Mesh` and `Trigger` both sit under the BP's `DefaultSceneRoot`; the trigger stays put when the sphere rolls; the smoke samples `Mesh.RelativeLocation` (world after detach) |
+| `AChallengeCharacterBase::ApplyHealth(float Delta)` BlueprintCallable; the attribute set clamps; the player has 100 HP; death → respawn at the active checkpoint (Day 6) | one hit = −30 → 70 HP; `Armed` prevents a rolling sphere from killing through repeated hits |
+| `run_pie_smoke`: `between` fails silently (use `gte`+`lte`), `becomes_true_within {seconds}`, `becomes_within {value, seconds}`, `rising_edges {value}`; a sampled actor that dies latches `root_destroyed`; BP variables are UPROPERTYs on the generated class (samplable by name); roots `actor:<substr>` (label substring — `PS_Boulder` would also match "Boulder" → the trap's label is **`BoulderTrap`**); first PIE after a relaunch can miss overlaps while shaders compile | warm-up PIE before the Day 6 regression; smoke below |
+| `editor.author_map_settings {player_starts:[{location, rotation, name}], save}` + `set_actor_uproperties {PlayerStartTag}` (Day 5/6 pattern, WP external actor); `mesh.place_blueprint_actor {blueprint, location, rotation, label, folder}` + `set_actor_uproperties {bIsSpatiallyLoaded:false}`; `mesh.query_raycast` for ground Z | `PS_Boulder`, `BoulderTrap` |
+| `blueprint.set_data_table_rows {rows:[{row_name:"Day07", values:{Status:"InProgress"}}], strict, save}` (Day 6) | the in-game board shows Day 07 = NOW during the session, DONE at the end |
+
+## Deliverables
+
+### A. Content (no C++, no build, no editor restart)
+| Asset / actor | Details |
+|---|---|
+| `/Game/Challenge/Blueprints/Traps/BP_Boulder` (parent `Actor`) | **Variables**: `Released` (bool, false), `Armed` (bool, false), `LaunchVelocity` (struct:Vector, `(X=0,Y=1500,Z=0)`, instance editable, category Boulder), `HealthDelta` (float, −30, instance editable, category Boulder). **Components**: `Mesh` (StaticMeshComponent — `/Engine/BasicShapes/Sphere`, scale (3, 3, 3), relative Z 160, rock material: the Day 1 Rock030 instance if `project.search Rock030` finds its MIC, else `MI_PrototypeGrid_TopDark`), `Trigger` (BoxComponent — relative (0, 2200, 100), extent (700, 300, 250)). **Graph** (3 native events + ~20 spec nodes): `BeginPlay → Trigger.SetCollisionProfileName("OverlapOnlyPawn") → Mesh.SetNotifyRigidBodyCollision(true)`; `ActorBeginOverlap → Branch(Released) [else] → Set Released=true → Set Armed=true → Mesh.SetConstraintMode(YZPlane) → Mesh.SetSimulatePhysics(true) → Mesh.AddImpulse(LaunchVelocity, bVelChange=true) → PrintString "Boulder released"`; `Hit → Cast Other to ChallengeCharacterBase → Branch(Armed) [then] → Set Armed=false → ApplyHealth(HealthDelta) → MakeNoise(1.0, NoiseInstigator=the cast pawn, NoiseLocation=HitLocation, MaxRange 3000, Tag "Boulder") → PrintString "Boulder hit -30"`. `auto_layout {formatter:"shovel"}`, compile clean, `validate_blueprint` clean |
+| Actor `BoulderTrap` in `L_Valley` | `BP_Boulder` at (6000, −16000, ground Z from raycast), rotation 0, folder `Challenge/Traps`, `bIsSpatiallyLoaded=false` |
+| PlayerStart `PS_Boulder` | (6000, −12000, max(200, ground+150)) yaw −90 (facing −Y, up the slope toward the trap), `PlayerStartTag=Boulder` |
+| Foliage | pines cleared r 800 along the roll line (6000, −16500 → −11500) **if** the WP cells can be loaded from Python (`unreal.WorldPartitionBlueprintLibrary` load around the slope, then `foliage.remove_foliage_in_radius`); otherwise verified clear in PIE by the smoke (the sphere reaches the player) and documented (Day 6 ToDo 6) |
+| `DT_GamePass` | `Day07.Status` `InProgress` at start → `Done` at the end |
+| Files (`Saved/Generated/`) | `day6_regression_report_A_<id>.json`, `…_B_<id>.json`, `day7_bp_boulder_components_spec.json` (call 1), `day7_bp_boulder_graph_spec.json` (call 2), `day7_bp_boulder_export.json` (`export_graph` after layout), `day7_stopwatch.txt` (T0/T1 timestamps + per-call durations), `day7_smoke.json`, `day7_probe_walk_slope.py`, `day7_probe_state.py`, `day7_smoke_report_<id>.json` |
+| Screenshots (`Saved/Screenshots/Challenge/`) | `day7_01_boulder_editor.png` (editor camera on the placed sphere + box gizmo, slope behind), `day7_02_pie_boulder_start.png` (PIE at `Boulder`, HUD, the sphere 40 m ahead), `day7_03_pie_boulder_hit.png` (after the roll: "Boulder hit -30" on screen, HUD 70) |
+
+### B. Docs / memory
+- `Docs/challenge-game-pass.md`: row 7 ✅ + date + clip note; Day 7 log (deliverables, **the stopwatch table**
+  — T0 = first `create_blueprint` call, T1 = `compile_blueprint` OK, T2 = actor placed, plus each call's duration —,
+  the filmed sequence, actions per namespace, the Day 6 regression + Day 7 smoke tables, clip notes, carry-over ToDos);
+  geography row "Boulder slope" → `PS_Boulder` ✅ (7) + `BoulderTrap` coordinates; Day 13 brief: add `day7_smoke.json`
+  to the regression suite; claim-ledger rows "Blueprints build from a JSON spec" / "Zero to first AI-built Blueprint
+  in real time" → proof wording + the time; registry rows (BP_Boulder, actor, PlayerStart, files, screenshots).
+- `Docs/challenge-game-pass-plan.md`: append this section as "# Day 7 execution plan"; mark the Day 7 brief
+  "→ see the Day 7 execution plan".
+- Memory `challenge-game-pass-sessions.md`: Day 7 done (date, time), next Day 8 (`Cave`; `MeshPartition` plugin +
+  `editor.restart` pre-flight). `shovel-environment-quirks.md`: licence state observed today, `add_event_node`
+  alias names for `Hit`/`BeginPlay`, component `VariableGet` timing (if a compile between the two spec calls was needed),
+  WP foliage load result.
+
+## Steps (in order)
+
+**0. Start protocol / licence gate** — relaunch detached: `Start-Process "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList '"<uproject>"'`
+→ poll `http://127.0.0.1:9417/health` (background loop, ~60 s) → `ToolSearch` reload of the `mcp__shovel__*` schemas →
+`shovel_status`. **If the licence is not `valid`: `shovel_reload_license` → still invalid → stop, write the
+file-only deliverables (both spec JSONs, smoke JSON, probes, the Day 7 plan appended to the Docs copy) and tell the
+user** (protocol item 2). Otherwise: board row 7 → 🔄, `set_data_table_rows Day07 InProgress`; `editor.stop_pie` if
+active; `list_dirty_packages` → `save_packages`; warm-up PIE (`start_pie` → 5 s → `stop_pie`);
+regression Day 6 **A then B** (`day6_smoke_A.json` deletes the slot, `day6_smoke_B.json` needs A's save) → both
+`ok:true` → reports saved. A failure is fixed before Day 7 work.
+
+**1. Rehearsal (off camera)** — `shovel_discover blueprint {action_name:"add_event_node"}` (accepted names for
+`Hit`/`BeginPlay`), `{action_name:"build_blueprint_from_spec"}` (confirm `Branch`, `struct:Vector` variables, component
+class names `BoxComponent`/`StaticMeshComponent`), `project.search Rock030` (material instance path), `source.verify_symbols`
+on the six functions above. Build `BP_Boulder` once end-to-end (steps 2–4) to learn every refusal (pin names, alias
+names, whether `VariableGet Mesh` needs a compile after call 1) → fix the payloads → `editor.delete_assets BP_Boulder`
+→ confirm gone.
+
+**2. The take (stopwatch on)** — write `day7_stopwatch.txt` line `T0 <Get-Date -Format o>` immediately before:
+1. `blueprint.create_blueprint {save_path:"/Game/Challenge/Blueprints/Traps/BP_Boulder", parent_class:"Actor"}` → `remove_node` on the ghost `K2Node_Event_0/1/2` (Day 3: the Actor template ships three disabled events).
+2. `add_event_node BeginPlay` → **E0**, `BeginOverlap` → **E1**, `Hit` → **E2** (ids recorded).
+3. `build_blueprint_from_spec` **call 1** (`day7_bp_boulder_components_spec.json`: 4 variables + 2 components, `auto_compile:false`) → (compile only if the rehearsal showed component getters need it).
+4. `build_blueprint_from_spec` **call 2** (`day7_bp_boulder_graph_spec.json`, below) → read `nodes_created`, `connections_made`, `pin_defaults_applied`, `warnings`.
+5. `connect_pins_bulk`: `E0.then→setProfile.execute`, `E1.then→branchR.execute`, `E2.then→castHit.execute`, `E2.Other→castHit.Object`, `E2.HitLocation→noise.NoiseLocation`.
+6. `set_component_property` ×5: `Mesh.StaticMesh`, `Mesh.RelativeScale3D (3,3,3)`, `Mesh.RelativeLocation (0,0,160)`, `Mesh.OverrideMaterials`, `Trigger.RelativeLocation (0,2200,100)`, `Trigger.BoxExtent (700,300,250)`.
+7. `auto_layout {formatter:"shovel"}` → `compile_blueprint` → line `T1` → `validate_blueprint` → `export_graph` → `day7_bp_boulder_export.json`.
+8. `mesh.query_raycast` (6000, −16000) → `place_blueprint_actor {label:"BoulderTrap", folder:"Challenge/Traps"}` → `set_actor_uproperties {bIsSpatiallyLoaded:false}` → line `T2`.
+Every call's `duration_ms` (when returned) is appended to the stopwatch file; the log reports T1−T0 (the "Blueprint built" claim) and T2−T0.
+
+**3. PlayerStart + foliage** — raycasts (6000, −12000), (6000, −14000) → `author_map_settings {player_starts:[{location:[6000,-12000,Z], rotation:[0,-90,0], name:"PS_Boulder"}], save:true}` → `set_actor_uproperties PS_Boulder {PlayerStartTag:"Boulder"}` → Python read-back. Foliage: Python `WorldPartitionBlueprintLibrary` (load the cells intersecting the box (5000..7000, −17000..−11000)) → `foliage.get_foliage_in_radius` (6000, −14000, r 2600) → `remove_foliage_in_radius` ×3 (r 800 at y −16000 / −14000 / −12000) → count → `save_packages`. If loading is impossible: leave it, the smoke decides (fallback: move the whole rig to a clear X found with `get_foliage_in_radius` in PIE, `world:"pie"`).
+
+**4. Editor capture** — `editor.move_camera [6400, −16900, 450]` + `look_at [6000, −15800, 200]` → `capture_viewport` → `day7_01_boulder_editor.png`; `list_dirty_packages` → `save_packages` → `validate_map` clean, `list_errored_blueprints` empty.
+
+**5. Smoke** — `run_pie_smoke` with `day7_smoke.json` (below) → `poll_pie_smoke` → parse with `scratchpad/summarize_smoke.py` → `ok:true` → report saved. If the sphere never reaches the pawn (pine, bump): read `boulder.y` timeline and `Boulder released` presence; adjust `LaunchVelocity` (instance property on `BoulderTrap`, no BP change) or the trigger offset; re-run.
+
+**6. End protocol** — `run_console_command "challenge.StartTag Boulder"` → `start_pie` (leave running) → `capture_viewport {include_hud:true}` → `day7_02_pie_boulder_start.png` → Python `day7_probe_walk_slope.py` → wait ~6 s → `capture_viewport {include_hud:true}` → `day7_03_pie_boulder_hit.png` (HUD 70, "Boulder hit -30") → `set_data_table_rows Day07 Done` + save. PIE stays running at `Boulder`.
+
+**7. Docs + memory (§B).**
+
+## Spec call 2 — `Saved/Generated/day7_bp_boulder_graph_spec.json` (nodes; ids are spec-local)
+```json
+{"asset_path":"/Game/Challenge/Blueprints/Traps/BP_Boulder",
+ "nodes":[
+  {"id":"getTrigger","type":"VariableGet","variable_name":"Trigger","position":[200,-300]},
+  {"id":"setProfile","type":"CallFunction","function_name":"SetCollisionProfileName","target_class":"PrimitiveComponent","position":[400,-400]},
+  {"id":"getMesh","type":"VariableGet","variable_name":"Mesh","position":[200,-200]},
+  {"id":"setNotify","type":"CallFunction","function_name":"SetNotifyRigidBodyCollision","target_class":"PrimitiveComponent","position":[800,-400]},
+  {"id":"getReleased","type":"VariableGet","variable_name":"Released","position":[200,100]},
+  {"id":"branchR","type":"Branch","position":[400,0]},
+  {"id":"setReleased","type":"VariableSet","variable_name":"Released","position":[700,0]},
+  {"id":"setArmed","type":"VariableSet","variable_name":"Armed","position":[1000,0]},
+  {"id":"constrain","type":"CallFunction","function_name":"SetConstraintMode","target_class":"PrimitiveComponent","position":[1300,0]},
+  {"id":"simulate","type":"CallFunction","function_name":"SetSimulatePhysics","target_class":"PrimitiveComponent","position":[1650,0]},
+  {"id":"getLaunch","type":"VariableGet","variable_name":"LaunchVelocity","position":[1800,200]},
+  {"id":"impulse","type":"CallFunction","function_name":"AddImpulse","target_class":"PrimitiveComponent","position":[2000,0]},
+  {"id":"printR","type":"CallFunction","function_name":"PrintString","target_class":"KismetSystemLibrary","position":[2400,0]},
+  {"id":"castHit","type":"DynamicCast","cast_class":"ChallengeCharacterBase","position":[400,600]},
+  {"id":"getArmed","type":"VariableGet","variable_name":"Armed","position":[600,750]},
+  {"id":"branchA","type":"Branch","position":[800,600]},
+  {"id":"setArmed2","type":"VariableSet","variable_name":"Armed","position":[1100,600]},
+  {"id":"getDelta","type":"VariableGet","variable_name":"HealthDelta","position":[1200,800]},
+  {"id":"damage","type":"CallFunction","function_name":"ApplyHealth","target_class":"ChallengeCharacterBase","position":[1400,600]},
+  {"id":"noise","type":"CallFunction","function_name":"MakeNoise","target_class":"Actor","position":[1800,600]},
+  {"id":"printH","type":"CallFunction","function_name":"PrintString","target_class":"KismetSystemLibrary","position":[2200,600]}],
+ "connections":[
+  {"source":"getTrigger","source_pin":"Trigger","target":"setProfile","target_pin":"self"},
+  {"source":"setProfile","source_pin":"then","target":"setNotify","target_pin":"execute"},
+  {"source":"getMesh","source_pin":"Mesh","target":"setNotify","target_pin":"self"},
+  {"source":"getReleased","source_pin":"Released","target":"branchR","target_pin":"Condition"},
+  {"source":"branchR","source_pin":"else","target":"setReleased","target_pin":"execute"},
+  {"source":"setReleased","source_pin":"then","target":"setArmed","target_pin":"execute"},
+  {"source":"setArmed","source_pin":"then","target":"constrain","target_pin":"execute"},
+  {"source":"getMesh","source_pin":"Mesh","target":"constrain","target_pin":"self"},
+  {"source":"constrain","source_pin":"then","target":"simulate","target_pin":"execute"},
+  {"source":"getMesh","source_pin":"Mesh","target":"simulate","target_pin":"self"},
+  {"source":"simulate","source_pin":"then","target":"impulse","target_pin":"execute"},
+  {"source":"getMesh","source_pin":"Mesh","target":"impulse","target_pin":"self"},
+  {"source":"getLaunch","source_pin":"LaunchVelocity","target":"impulse","target_pin":"Impulse"},
+  {"source":"impulse","source_pin":"then","target":"printR","target_pin":"execute"},
+  {"source":"castHit","source_pin":"then","target":"branchA","target_pin":"execute"},
+  {"source":"getArmed","source_pin":"Armed","target":"branchA","target_pin":"Condition"},
+  {"source":"branchA","source_pin":"then","target":"setArmed2","target_pin":"execute"},
+  {"source":"setArmed2","source_pin":"then","target":"damage","target_pin":"execute"},
+  {"source":"castHit","source_pin":"AsChallenge Character Base","target":"damage","target_pin":"self"},
+  {"source":"getDelta","source_pin":"HealthDelta","target":"damage","target_pin":"Delta"},
+  {"source":"damage","source_pin":"then","target":"noise","target_pin":"execute"},
+  {"source":"castHit","source_pin":"AsChallenge Character Base","target":"noise","target_pin":"NoiseInstigator"},
+  {"source":"noise","source_pin":"then","target":"printH","target_pin":"execute"}],
+ "pin_defaults":[
+  {"node_id":"setProfile","pin_name":"InCollisionProfileName","value":"OverlapOnlyPawn"},
+  {"node_id":"setNotify","pin_name":"bNewNotifyRigidBodyCollision","value":"true"},
+  {"node_id":"setReleased","pin_name":"Released","value":"true"},
+  {"node_id":"setArmed","pin_name":"Armed","value":"true"},
+  {"node_id":"setArmed2","pin_name":"Armed","value":"false"},
+  {"node_id":"constrain","pin_name":"ConstraintMode","value":"YZPlane"},
+  {"node_id":"simulate","pin_name":"bSimulate","value":"true"},
+  {"node_id":"impulse","pin_name":"bVelChange","value":"true"},
+  {"node_id":"noise","pin_name":"Loudness","value":"1.0"},
+  {"node_id":"noise","pin_name":"MaxRange","value":"3000.0"},
+  {"node_id":"noise","pin_name":"Tag","value":"Boulder"},
+  {"node_id":"printR","pin_name":"InString","value":"Boulder released"},
+  {"node_id":"printR","pin_name":"Duration","value":"3.0"},
+  {"node_id":"printH","pin_name":"InString","value":"Boulder hit -30"},
+  {"node_id":"printH","pin_name":"Duration","value":"3.0"},
+  {"node_id":"printH","pin_name":"TextColor","value":"(R=1.0,G=0.3,B=0.2,A=1.0)"}],
+ "auto_compile":false}
+```
+Call 1 (`day7_bp_boulder_components_spec.json`): `variables` `Released` bool false, `Armed` bool false, `LaunchVelocity` `struct:Vector` `(X=0.0,Y=1500.0,Z=0.0)` (instance editable, category Boulder), `HealthDelta` float `-30.0` (instance editable, category Boulder); `components` `Mesh` StaticMeshComponent, `Trigger` BoxComponent; `auto_compile:false`.
+
+## Smoke — `Saved/Generated/day7_smoke.json`
+```json
+{"marker":"CHALLENGE_DAY7","duration":10,"sample_vars":[],"dispatch_interval":0.05,"strict_specs":true,
+ "stages":{"pre_pie":{"console":["challenge.StartTag Boulder"]}},
+ "sample_spec":[
+  {"name":"player_hp","source":"gas","root":"player_pawn","attribute":"ChallengeAttributeSet.Health"},
+  {"name":"pos","source":"property","root":"player_pawn","path":"RootComponent.RelativeLocation"},
+  {"name":"vel","source":"property","root":"player_pawn","path":"CharacterMovement.Velocity"},
+  {"name":"released","source":"property","root":"actor:BoulderTrap","path":"Released"},
+  {"name":"armed","source":"property","root":"actor:BoulderTrap","path":"Armed"},
+  {"name":"boulder","source":"property","root":"actor:BoulderTrap","path":"Mesh.RelativeLocation"}],
+ "probe_scripts":[{"at_seconds":1.0,"python":"<WALK_SLOPE>"},{"at_seconds":9.0,"python":"<STATE_PROBE>"}],
+ "log_patterns":{"must_present":["Boulder released","Boulder hit -30","CHALLENGE_BOULDER hp=70 released=True armed=False"],
+                 "must_absent":["Respawned"]},
+ "expect":[
+  {"id":"spawned_at_boulder_min","op":"gte","var":"pos.y","value":-12300,"when":"initial"},
+  {"id":"spawned_at_boulder_max","op":"lte","var":"pos.y","value":-11700,"when":"initial"},
+  {"id":"full_hp_initial","op":"eq","var":"player_hp","value":100,"when":"initial"},
+  {"id":"trap_idle_initial","op":"eq","var":"released","value":false,"when":"initial"},
+  {"id":"boulder_still_initial","op":"lte","var":"boulder.y","value":-15900,"when":"initial"},
+  {"id":"walked","op":"gt","var":"vel.len","value":50,"when":"ever"},
+  {"id":"released_within_7s","op":"becomes_true_within","var":"released","seconds":7},
+  {"id":"boulder_rolled","op":"gt","var":"boulder.y","value":-15000,"when":"ever"},
+  {"id":"hurt","op":"lt","var":"player_hp","value":100,"when":"ever"},
+  {"id":"one_hit_only","op":"eq","var":"player_hp","value":70,"when":"final"},
+  {"id":"disarmed_final","op":"eq","var":"armed","value":false,"when":"final"},
+  {"id":"clean_log","op":"no_error"}]}
+```
+`<WALK_SLOPE>` = the Day 6 walker (`day6_probe_walk_ford.py`) with target (6000, −13800), stop 100 cm, 6 s cutoff.
+`<STATE_PROBE>` = `cls = unreal.load_class(None, '/Game/Challenge/Blueprints/Traps/BP_Boulder.BP_Boulder_C')`; `a = get_all_actors_of_class(w, cls)[0]`; `print('CHALLENGE_BOULDER hp=%d released=%s armed=%s boulder_y=%.0f' % (p.get_health(), a.get_editor_property('Released'), a.get_editor_property('Armed'), a.get_editor_property('Mesh').get_world_location().y))`.
+Timeline: spawn at −12000 facing −Y → walk 1.0–~4.6 s (1900 cm) → trigger edge (y −13500) ≈ 4.0 s → release → the sphere rolls ~21 m downhill at ≥ 15 m/s → hit ≈ 5.5–6.5 s → 70 HP → probe at 9 s.
+
+## Verification (what "done" means)
+- `shovel_status` licence `valid`; Day 6 regression A `ok:true` 14/14 and B `ok:true` 5/5 before any change.
+- Stopwatch: T1−T0 (create → compiled) recorded; the claim holds only if ≤ 90 s — if not, the log says so and why (the honest number goes in the doc either way).
+- `BP_Boulder` compiles with 0 errors / 0 warnings, `validate_blueprint` nothing disconnected, `export_graph` shows 3 events + the spec nodes; `BoulderTrap` and `PS_Boulder` (tag `Boulder`) exist, non-spatial; `validate_map` clean (6 PlayerStarts), no errored Blueprints, no dirty packages.
+- Day 7 smoke `ok:true` (all rows PASS, the three `must_present` lines, no `Respawned`); PIE running at `Boulder` with `day7_01…03` captured; `DT_GamePass` Day07 = Done.
+
+## Risks / fallbacks
+- **Licence invalid after relaunch** → `shovel_reload_license`; still invalid → file-only work + report (the Rider MCP could drive the editor's Python, but the calendar claim is about Shovel's spec builder, so no substitute demo is attempted without asking).
+- **`add_event_node` has no `Hit` alias** → try `ReceiveHit` / `ActorHit`; if none, fallback B: give `Mesh` the overlap-only profile at BeginPlay (`SetCollisionProfileName OverlapOnlyPawn` on Mesh, block landscape via `SetCollisionResponseToChannel WorldStatic Block`) and drive the damage from the same `ActorBeginOverlap` (Branch on `Released`: True → damage path) — the sphere rolls through Manny instead of bouncing off; documented as a finding.
+- **`VariableGet Mesh/Trigger` refused before a compile** → `compile_blueprint` between call 1 and call 2 (counted in the stopwatch).
+- **`Branch` or `struct:Vector` not accepted by the spec** → `add_node {type:"K2Node_IfThenElse"}` / pin default `(X=0,Y=1500,Z=0)` on `AddImpulse.Impulse` instead of the variable.
+- **`BlueprintProtected` `MakeNoise` refused as a CallFunction** → drop `noise` (Day 9 can add `UAISense_Hearing::ReportNoiseEvent` from `AIModule`'s `AISense_Hearing` static instead) — noted, not blocking.
+- **Sphere never reaches the pawn** (pine, deflection, too slow) → raise `LaunchVelocity` on the instance, shorten the trigger offset, or move the rig along X; the YZPlane constraint already removes lateral drift.
+- **Sphere hits before the pawn is in the trigger / double release** → `Released` guard; the pawn cannot touch the resting sphere from the trigger (distance 2100 cm).
+- **`set_component_property OverrideMaterials`** — Day 3 pattern (works on SCS templates); the placed instance copies template values, so place **after** the properties (Day 3 ToDo 5).
+- **First PIE after the relaunch misses the overlap** → warm-up PIE first (Day 6 ToDo 4); if the smoke's release never fires, re-run once before touching the BP.
+- **WP save stalls / dirty external actors** → wait, re-poll, never relaunch mid-save.
+
+**Outcome (2026-09-23)** — executed as planned with three deviations: (1) the spec builder's `type:"event"` native overrides worked, so the whole graph (3 events + 21 nodes) plus the variables and components went through ONE `build_blueprint_from_spec` call — no `add_event_node` / `connect_pins_bulk`; (2) the first `components[]` entry becomes the SCS root, so the final spec declares `Root` (SceneComponent) first with `Mesh` / `Trigger` as its children (the rehearsal without it scaled the trigger ×3); (3) the smoke row `boulder_still_initial` was replaced by `boulder_stayed_down` (Day 7 log, finding 3). Stopwatch: create → compiled 72.9 s, create → placed 88.3 s. Smoke 12/12 on the first run; Day 6 regressions 14/14 (second run, after the shader batch) and 5/5. The licence re-validated at launch. Foliage could not be cleared (WP never loads it in the editor); the roll line was clear in PIE.
+
+# Day 8 execution plan (session 2026-09-23, after Day 7)
+
+> The full 14-day master plan (briefs + the Day 2–7 execution plans) lives in `Docs/challenge-game-pass-plan.md`.
+> This file holds only the current day. After approval this section is appended to the Docs copy (step 10).
+
+## Context
+
+Day 8 is the calendar's **#screenshotsaturday "mesh terrain"** post (Sat 09-12): "Heightmaps can't do caves. UE 5.8's
+Mesh Partition terrain can — Shovel drives all 13 of those actions, so your AI can dig." The proof in this project: a
+Mesh Partition **crag** on the north floor at (12000, 14000) — a rock dome ~34 × 26 × 11 m — with a **boolean-carved
+tunnel** from a south-facing mouth into a chamber, rock material `M_RockTriplanar`, an 8 s flythrough `LS_CaveFly`
+(`Cam_Cave`, reused by Day 14), and PIE at the `Cave` PlayerStart that Day 6 created but nobody has walked yet. The
+board's build goal says **all 13 `meshterrain` actions**, so `import_heightmap_terrain` and `convert_mesh_to_terrain`
+are exercised too (on two small side terrains next to the crag). Pre-flight per the brief: `MeshPartition` (+
+`MeshTerrainMode`, editor-only) into `Challenge.uproject` → `editor.restart` — the game target needs the plugin for
+Day 13's package (Shovel's own dependency on it is `TargetAllowList: ["Editor"]`).
+
+**Session-start facts (verified 2026-09-23, read-only)**
+- **Editor is up** (pid 34476, launched by the user at 14:47 local, clean), **Shovel 0.30.0** now (was 0.29.0 on
+  Day 7; 1696 actions, 34 namespaces), licence `valid` until 2026-10-15, no PIE, **0 dirty packages**. The log shows
+  no `=== Material stats ===` batch yet (warm DDC) and the user opened the Plugins / Project Settings windows;
+  `Challenge.uproject` is unchanged (mtime 09-15) — no `MeshPartition` entry yet. Git: Day 7 files uncommitted (expected).
+- `MeshPartition`, `MeshTerrainMode`, `PCGMeshPartitionInterop` are already mounted (Shovel's editor-only
+  dependency); `MonolithMeshTerrain: Loaded (13 actions)`. Python sees `unreal.MeshPartition`
+  (`get_mesh_partition_definition`), `MeshPartitionCollisionComponent`, `MeshPartitionDefinition`
+  (`get_modifier_type_priorities`), no modifier classes exposed.
+- **Ground at the cave site is flat and low** (line traces): Z −34 at (12000, 10600) `PS_Cave`, −30 at y 11200, −24 at
+  12000, −19 at 12800, −14 at 13500, −11 at 14000, −5 at 15000, +37 at 16000; −27 at (13000, 14100); +16 at
+  (10500, 14000), −36 at (13500, 14000). The brief's tunnel heights (150–330) assumed a slope that is not there — the
+  numbers below are re-derived for a floor at ≈ −20.
+- Existing: `PS_Cave` (12000, 10600, 150) yaw 90, `Checkpoint_Cave` (12000, 11000, −31) (a 40 cm post **on the walk
+  line**), `Cam_Orbit` + `LS_ValleyOrbit` (Day 1 pattern), `MI_Rock030` + the four Rock030 maps under
+  `/Game/Imported/AmbientCG/`, engine functions `WorldAlignedTexture` / `WorldAlignedNormal` in
+  `/Engine/Functions/Engine_MaterialFunctions01/Texturing/`. Nothing under `/Game/Challenge/Terrain/`, no `Cam_Cave`.
+- **Foliage**: World Partition exposes exactly **one** `InstancedFoliageActor` desc with **empty bounds** (`spatial
+  True`) — that is why region loads never bring the pines in (Day 6/7 finding). `WorldPartitionBlueprintLibrary.load_actors([guid])`
+  by GUID is untested → step 2 tries it once (time-boxed) so the tunnel line and the dome footprint can be cleared.
+- Host Python 3.13 has Pillow 12.3 → the 16-bit heightmap PNG for `import_heightmap_terrain` is generated on the host.
+
+## Verified facts that shape the day
+
+| Fact | Consequence |
+|---|---|
+| `meshterrain` (13): `list_terrains`, `list_modifiers {terrain?}`, `create_terrain {name, size_x, size_y, vertex_count_x/y, definition?, location{x,y,z}}` (flat rectangle base, WP only), `import_heightmap_terrain {heightmap_file (disk PNG/16-bit), size_x/y/z, vertex_count_x/y, sections_x/y}` (**no location param**), `convert_mesh_to_terrain {static_mesh, name?, definition?, location?}`, `create_definition {save_path, material?}`, `set_terrain_definition {definition, terrain?}`, `set_definition_material {material, definition?/terrain?}` (reflection), `add_modifier {modifier_type, terrain?, location, scale (host transform = coverage volume), priority (double), type (priority layer), static_mesh (boolean/mesh_project), params (reflected UPROPERTYs, snake_case or exact; unknown ones echoed in `unknown_params`)}`, `set_modifier_params {modifier (host label or component name), params}`, `set_modifier_priority {modifier, priority?, type?}`, `remove_modifier {modifier}` (destroys the host actor), `rebuild_terrain {terrain?}` (Nanite builds over later ticks) | the take below; `terrain` is passed explicitly everywhere once a second terrain exists; every `add_modifier` response is checked for `unknown_params` and re-issued with the echoed spelling |
+| Skill doc: stack order = layer `type` then sub-`priority`; `boolean` `BooleanOp` Union / Subtract / Trim "carves caves from real mesh geometry"; `tessellate` cheap, `remesh` expensive (scope by `location`+`scale`); modifier id = host-actor label (`<Terrain>_boolean`) from `list_modifiers`; Nanite/VSM lag → move the camera | union dome on the flat base, tessellate under it, subtract the tunnel + chamber, noise, remesh scoped to the dome |
+| `mesh.create_pipe_network {path_points [[x,y,z]…], radius, segments, ball_joints, joint_radius_scale, save_path, overwrite, use_cache, auto_save}`; `create_terrain_patch {size, resolution, amplitude, frequency, octaves, seed, save_path}`; `mesh.get_mesh_bounds {asset_path}`; `move_actor {actor_name, location, rotation, scale}`; `delete_actors {actor_names}`; `create_parametric_mesh` is furniture-only, `create_handle` takes an asset or `primitive:*` (no scale op) | tunnel and shelf meshes from the mesh namespace; the tunnel's pivot rule (absolute vs re-centred) is read from its bounds before the Subtract |
+| `material.build_material_graph {asset_path, graph_spec:{nodes[{id,class,props,pos}], connections[{from,to,from_pin,to_pin}], outputs[{from,from_pin,to_property}]}, clear_existing}`; `get_expression_pin_info`, `list_expression_classes`, `recompile_material`, `validate_material`; Day 1 gotchas: `SamplerType:"SAMPLERTYPE_Normal"`, unnamed outputs need `from_pin` R/G/B or omit | `M_RockTriplanar` via two `MaterialFunctionCall` nodes (`WorldAlignedTexture` colour + roughness, `WorldAlignedNormal`) — the exact input/output pin names are read with `get_expression_pin_info` in step 1 before wiring; fallback = `MI_Rock030` as the MPD material |
+| `sequencer.create_sequence {name, path, duration, camera_name}` spawns `Cam_Cave` if absent; `add_keyframe {sequence_path, actor_name, time}` **captures the actor's current transform**; `add_camera_cut {camera_name, time}`; `open_sequence` → `set_playback_position {frame}` / `play` / `stop`; `get_info` (display rate) | 5 waypoints = 5 × (`mesh.move_actor Cam_Cave` → `add_keyframe`) |
+| `editor.restart {}` = save, quit, relaunch the same `.uproject` (spawned by the editor itself, not by a tool-owned process; "can be disabled in Plugin Settings"); Day 6: a clean quit drops the whole Shovel MCP server, Claude Code brings the proxy back ~1 min after `/health`; Day 7: reload schemas via `ToolSearch`, licence re-validates ~30 s after `/health`; overlap events wait for the shader batch | step 0; fallback = Python `quit_editor()` + detached `Start-Process` |
+| `run_pie_smoke` (Days 4–7): `when` initial/ever/final (+ `always` per the Day 1 discovery — re-checked in the schema before use), `becomes_true_within`, `no_error`, `must_present`/`must_absent`, `probe_scripts` Python at `at_seconds`; keyboard events never reach Enhanced Input → the slate-tick walker (`day7_probe_walk_slope.py`) drives `do_move`; roots `player_pawn` / `actor:<label>`; run without `map`; `challenge.StartTag` cvar wins over the save slot | `day8_smoke.json` below; the walker gets waypoints to skirt the checkpoint post |
+| WP/OFPA (Days 6–7): new actors dirty `__ExternalActors__` packages → `list_dirty_packages` + `save_packages`; a destroyed actor's package can be unsaveable → `save_level {force:true}`; gameplay/sampled actors get `bIsSpatiallyLoaded=false` (`set_actor_uproperties`); `editor.delete_assets` leaves the object in memory (use different names for retries) | the terrain, its modifier hosts and `Cam_Cave` are made non-spatial so the crag survives editor restarts and MRP renders without region loads |
+| Geometry (engine sphere = 100 cm ⌀): dome host scale (34, 26, 15) → half-extents 1700 × 1300 × 750 at Z 350 → spans x 10300..13700, y 12700..15300, Z −400..1100 (≈ 11 m above the −15 floor); at Z 150 the south face is at y ≈ 12750; chamber sphere scale (10, 10, 6) at (13000, 14100, 150) → floor −150 (below the landscape → the landscape is the floor), ceiling 450, ≥ 2 m of rock to the dome's side and ≈ 5 m above; tunnel r 230 at Z 130–150 → floor −100..−80 (below the landscape), ceiling 360–380 (Manny is 192 cm) | the base sheet sits at Z −300 (buried 2.8 m, never visible, never touched by the tunnel/chamber); the walk is on the landscape all the way |
+
+## Deliverables
+
+### A. Content
+| Item | Details |
+|---|---|
+| `Challenge.uproject` | `Plugins` += `{"Name":"MeshPartition","Enabled":true}`, `{"Name":"MeshTerrainMode","Enabled":true,"TargetAllowList":["Editor"]}` (VRM4U untouched) → `editor.restart` |
+| `/Game/Challenge/Materials/M_RockTriplanar` | `create_material` → `build_material_graph`: `TexColor`/`TexRough`/`TexNormal` (`TextureObject`, Rock030 Color / Roughness / NormalGL, the normal with `SamplerType SAMPLERTYPE_Normal`), `TileSize` (`Constant` 400), `Contrast` (`Constant` 2.0), `WAT_Color` + `WAT_Rough` (`MaterialFunctionCall` `WorldAlignedTexture`), `WAN` (`MaterialFunctionCall` `WorldAlignedNormal`); outputs XYZ texture → BaseColor, R → Roughness, XYZ normal → Normal. Pin names confirmed with `get_expression_pin_info` first; `recompile_material` + `validate_material` clean |
+| `/Game/Challenge/Terrain/SM_CaveTunnel` | `mesh.create_pipe_network {path_points:[[12000,12200,130],[12000,13300,140],[12600,13950,150],[13000,14100,150]], radius:230, segments:16, ball_joints:true, joint_radius_scale:1.6, save_path, overwrite:true, use_cache:false}` → `get_mesh_bounds` decides the host location of the Subtract (bounds ≈ the path → host at the origin; re-centred → host at the bounds centre) |
+| `/Game/Challenge/Terrain/SM_CragShelf` | `mesh.create_terrain_patch {size:[1500,1500], resolution:24, amplitude:90, frequency:0.004, octaves:4, seed:8, save_path}` — the source for `convert_mesh_to_terrain` |
+| `Scripts/gen_crag_heightmap.py` → `Saved/Generated/day8_scree_65.png` | host Python + Pillow: 65 × 65 16-bit greyscale cone/ridge (0..65535) — the source for `import_heightmap_terrain` |
+| `/Game/Challenge/Terrain/MPD_Crag` | `create_definition` **without** material → `set_terrain_definition` → `set_definition_material M_RockTriplanar` (the swap is visible on camera) |
+| Terrain `CragTerrain` (`AMeshPartition`) + modifier host actors | `create_terrain {size 6000 × 5000, 121 × 101 verts (50 cm), location (12000, 14000, −300)}`; modifiers: union dome (sphere, (12000, 14000, 350), scale (34, 26, 15), prio 0), tessellate (same volume ×1.06, `TessellationLevel 2`, prio 1), subtract `SM_CaveTunnel` (prio 2), subtract chamber sphere ((13000, 14100, 150), scale (10, 10, 6), prio 3), remesh (dome volume, `target_edge_length 50`, prio 4), noise (dome volume, `Intensity 70, FBMOctaves 5, FBMLacunarity 2.2, FBMGain 0.5, Falloff 0.3`, prio 5) → tuning on camera: `set_modifier_priority` noise → 3.5 (noise before the remesh so the remesh cleans the displaced surface), `set_modifier_params` noise `Intensity 90`, `remove_modifier` tessellate (redundant once the remesh runs), `rebuild_terrain`; all actors `bIsSpatiallyLoaded=false`, folder `Challenge/Terrain` |
+| Side terrains | `ScreeTerrain` from `import_heightmap_terrain {day8_scree_65.png, 3000 × 3000 × 500, 65 × 65}` → `mesh.move_actor` to (14900, 15300, −60) (it has no location param; if it cannot be moved it is deleted and the log records the finding) → `set_terrain_definition MPD_Crag`; `ShelfTerrain` from `convert_mesh_to_terrain {SM_CragShelf, location (10200, 12300, −40), definition MPD_Crag}` + one `noise` modifier (Intensity 25) |
+| Foliage | if the IFA loads by GUID: `remove_foliage_in_radius` (12000, 14000) r 2000 and (12000, 12000) r 700, `save_packages`; else documented, the smoke decides |
+| `Cam_Cave` + `/Game/Challenge/Cinematics/LS_CaveFly` | 8 s, camera cut at 0, keys t 0 / 2.5 / 4.5 / 6.5 / 8 at (12000, 9600, 650) rot (−12, 90, 0) → (12000, 11900, 220) (−4, 90, 0) → (12000, 13250, 150) (0, 90, 0) → (12450, 13900, 160) (0, 55, 0) → (12850, 14060, 180) (4, 30, 0); `Cam_Cave` non-spatial |
+| `DT_GamePass` | `Day08` `InProgress` at start → `Done` at the end |
+| Files (`Saved/Generated/`) | `day7_regression_report_<id>.json`, `day8_material_spec.json`, `day8_meshterrain_calls.json` (every meshterrain request + response summary, in order), `day8_smoke.json`, `day8_probe_walk_cave.py`, `day8_probe_state.py`, `day8_smoke_report_<id>.json`, `day8_scree_65.png`, `day8_terrain_probe.json` (bounds / raycast / collision read-backs) |
+| Screenshots (`Saved/Screenshots/Challenge/`) | `day8_01_crag_editor.png` (camera (8600, 10800, 900) → (12000, 13900, 350): the dome with the mouth), `day8_02_mouth_editor.png` ((12000, 11200, 140) → (12000, 13500, 160)), `day8_03_chamber_editor.png` ((12250, 13700, 120) → (13100, 14150, 200)), `day8_04_pie_cave_start.png` (PIE at `Cave`, HUD), `day8_05_pie_cave_inside.png` (inside the tunnel after the walk), `day8_06_cavefly_f135.png` (`LS_CaveFly` scrubbed to 4.5 s) |
+
+### B. Docs / memory
+- `Docs/challenge-game-pass.md`: row 8 ✅ + date + clip note; geography row "Cave crag" → the final numbers (dome,
+  mouth y ≈ 12750, chamber, `Cam_Cave`); Day 8 brief "Done" sentence; Day 8 log (deliverables, the 13-action table with
+  request/response per action, actions per namespace, the regression + Day 8 smoke tables, collision read-backs, clip
+  notes, carry-over ToDos); Day 9 brief (nav bounds deferred to Day 9 as its own brief already lists them; the crag's
+  `MeshPartitionCollisionComponent` must contribute to the navmesh; the IFA-by-GUID result); Day 13 brief (add
+  `day8_smoke.json`; `MeshPartition` now in the `.uproject`); Day 14 brief (`LS_CaveFly` waypoints, display rate);
+  protocol paragraph "**Plugin-list restart** (Day 8)" with the observed `editor.restart` behaviour; claim-ledger rows
+  (mesh terrain / 13 actions / boolean caves); registry rows (material, meshes, MPD, terrains + modifier hosts with WP
+  packages, `Cam_Cave`, `LS_CaveFly`, files, screenshots, `Scripts/gen_crag_heightmap.py`).
+- `Docs/challenge-game-pass-plan.md`: append this section as "# Day 8 execution plan" (+ an Outcome paragraph at the
+  end); mark the Day 8 brief "→ see the Day 8 execution plan".
+- Memory: `challenge-game-pass-sessions.md` (Day 8 done, next Day 9 = C++ cycle: `AChallengeAIController`, BT tasks,
+  navmesh via async job incl. nav bounds, audio); `shovel-environment-quirks.md` (meshterrain param spellings, union-on-sheet
+  behaviour, tunnel pivot rule, `import_heightmap_terrain` placement, `editor.restart` behaviour, IFA-by-GUID result,
+  `MaterialFunctionCall` pin names).
+
+## Steps (in order)
+
+**0. Pre-flight + start protocol (licence/restart gate)** — `set_data_table_rows Day08 InProgress`, board row 🔄 (docs
+at the end). Edit `Challenge.uproject` (two plugin entries). `editor.restart {}` → poll `http://127.0.0.1:9417/health`
+(background loop, up to 6 min) → `ToolSearch` reload of `mcp__shovel__*` → `shovel_status` (licence `valid`, else
+`shovel_reload_license` → still invalid → stop and tell the user) → grep the new log for `Mounting Engine plugin
+MeshPartition` + no "missing modules" prompt (`dialogs` in any response) → wait for `=== Material stats ===` only if
+the log shows a shader batch → warm-up PIE (`start_pie` → 5 s → `stop_pie`) → **Day 7 regression** `day7_smoke.json`
+→ `poll_pie_smoke` → `scratchpad/summarize_smoke.py` → 12/12 (a miss of the release row = shader batch → wait, re-run
+once). If `editor.restart` is refused/disabled: Python `unreal.SystemLibrary.quit_editor()` + detached `Start-Process`
+(never a process-owning script), same polling.
+
+**1. Pre-flight assets (off camera)** — `material.list_expression_classes {filter:"Function"}` → `create_material
+M_RockTriplanar` → add one `MaterialFunctionCall` (`WorldAlignedTexture`) → `get_expression_pin_info` (input/output
+names) → write `day8_material_spec.json` with the confirmed names → `build_material_graph {clear_existing:true}` →
+`recompile_material` → `validate_material` (fallback: `MI_Rock030`). `create_pipe_network` → `get_mesh_bounds` →
+pivot rule. `create_terrain_patch SM_CragShelf` → bounds. Host `python Scripts/gen_crag_heightmap.py`. `shovel_discover
+editor {action_name:"run_pie_smoke"}` → confirm the `when` enum (`always`) for the smoke rows. `shovel_discover
+meshterrain {action_name:"add_modifier"}` is already captured above.
+
+**2. Foliage (time-box 10 min)** — Python: `descs = WorldPartitionBlueprintLibrary.get_actor_descs()`; GUIDs of
+`InstancedFoliageActor` descs → `load_actors(guids)` → `foliage.get_instance_count` → if actors > 0:
+`get_foliage_in_radius (12000, 13600) r 2200` (count) → `remove_foliage_in_radius` ×2 → count again →
+`save_packages`. If the IFA still does not load: note it, continue (the smoke and the PIE captures show the pines).
+
+**3. The take — all 13 actions on `CragTerrain`** (every request/response appended to `day8_meshterrain_calls.json`;
+`unknown_params` → re-issue with the echoed spelling; `dialogs` watched):
+1. `list_terrains` (expect 0).
+2. `create_terrain {name:"CragTerrain", size_x:6000, size_y:5000, vertex_count_x:121, vertex_count_y:101, location:{x:12000,y:14000,z:-300}}` → `mesh.get_actor_info CragTerrain` (bounds: centred or cornered? if cornered, `move_actor` so the sheet spans x 9000..15000, y 11500..16500).
+3. `create_definition {save_path:"/Game/Challenge/Terrain/MPD_Crag"}` → `set_terrain_definition {terrain:"CragTerrain", definition}`.
+4. `add_modifier` union dome → `add_modifier` tessellate → `rebuild_terrain` → `move_camera`/`capture_viewport` (the bare dome).
+5. `add_modifier` subtract `SM_CaveTunnel` (host per the pivot rule) → `add_modifier` subtract chamber → `rebuild_terrain` → capture the mouth.
+6. `add_modifier` remesh (prio 4) → `add_modifier` noise (prio 5) → `rebuild_terrain`.
+7. `list_modifiers {terrain:"CragTerrain"}` (ids, layers, priorities) → `set_modifier_priority {modifier:<noise>, priority:3.5}` → `set_modifier_params {modifier:<noise>, params:{Intensity:90}}` → `remove_modifier {modifier:<tessellate>}` → `rebuild_terrain` → `list_modifiers` again.
+8. `set_definition_material {definition:"/Game/Challenge/Terrain/MPD_Crag", material:"/Game/Challenge/Materials/M_RockTriplanar", terrain:"CragTerrain"}`.
+9. `import_heightmap_terrain {heightmap_file:"<abs>\\Saved\\Generated\\day8_scree_65.png", size_x:3000, size_y:3000, size_z:500, vertex_count_x:65, vertex_count_y:65}` → `list_terrains` (label, location) → `mesh.move_actor` to (14900, 15300, −60) → `set_terrain_definition MPD_Crag` (or `delete_actors` if it cannot be moved).
+10. `convert_mesh_to_terrain {static_mesh:"/Game/Challenge/Terrain/SM_CragShelf", name:"ShelfTerrain", definition:"/Game/Challenge/Terrain/MPD_Crag", location:{x:10200,y:12300,z:-40}}` → `add_modifier {terrain:"ShelfTerrain", modifier_type:"noise", params:{Intensity:25}}` → `rebuild_terrain {terrain:"ShelfTerrain"}`.
+11. `list_terrains` (3 terrains, definitions, modifier counts).
+Then: Python loop → `bIsSpatiallyLoaded=false` + folder `Challenge/Terrain` on the terrains and every modifier host
+(`list_modifiers` gives the labels) → `list_dirty_packages` → `save_packages` → `validate_map`, `list_errored_blueprints`.
+If the union on the sheet produces garbage (no dome, inverted faces): `remove_modifier` it and switch to plan B —
+`SM_CragDome` (Python GeometryScript: copy `/Engine/BasicShapes/Sphere`, `scale_mesh` (34, 26, 15), save to
+`/Game/Challenge/Terrain/SM_CragDome`) → `convert_mesh_to_terrain` becomes the crag itself (closed solid, booleans are
+well-defined) and `create_terrain` makes a 2400 × 1600 stone apron at the mouth instead.
+
+**4. Collision proof (editor)** — `mesh.query_raycast {start:[12600,14000,2000], end:[12600,14000,-500]}` → hits
+`CragTerrain` at Z ≈ 900–1100; `{start:[12000,13300,60], end:[12000,13300,900]}` → the tunnel ceiling ≈ 350–520;
+`{start:[12000,13300,60], end:[12000,13300,-400]}` → the landscape ≈ −15 (the floor). If nothing hits the terrain:
+Python `MeshPartitionCollisionComponent.is_collision_enabled()` / `set_collision_enabled(QUERY_AND_PHYSICS)` on the
+sections, note it. Save `day8_terrain_probe.json`.
+
+**5. `LS_CaveFly`** — `sequencer.create_sequence {name:"LS_CaveFly", path:"/Game/Challenge/Cinematics", duration:8,
+camera_name:"Cam_Cave"}` → 5 × (`mesh.move_actor Cam_Cave {location, rotation}` → `add_keyframe {time}`) →
+`add_camera_cut {camera_name:"Cam_Cave", time:0}` → `get_info` → `set_actor_uproperties Cam_Cave {bIsSpatiallyLoaded:false}`
+→ `open_sequence` → `set_playback_position {frame: 4.5 s × display rate}` → `capture_viewport` → `day8_06` → `play` →
+`stop` → `save_packages`.
+
+**6. Editor captures** — `day8_01…03` (camera positions above; `rebuild_terrain` + a camera move first so Nanite/VSM
+catch up), `list_dirty_packages` → `save_packages` → `validate_map` clean, `list_errored_blueprints` empty.
+
+**7. Smoke** — `run_pie_smoke` with `day8_smoke.json` (below) → `poll_pie_smoke` → `summarize_smoke.py` → `ok:true`
+→ report saved. If the walker never passes y 12750: read `pos` (stuck against the checkpoint post → waypoint offset;
+against rock → the mouth is too narrow/low → `set_modifier_params` on the tunnel host (scale 1.2) or lower the dome
+host Z; a pine in the tunnel → step 2 again or shift the tunnel path in X), re-run.
+
+**8. End protocol** — `run_console_command "challenge.StartTag Cave"` → `start_pie` (leave running) →
+`capture_viewport {include_hud:true}` → `day8_04` → Python `day8_probe_walk_cave.py` → ~8 s → `capture_viewport
+{include_hud:true}` → `day8_05` (Manny under the rock ceiling) → `set_data_table_rows Day08 Done` + save. PIE stays at `Cave`.
+
+**9. Docs + memory (§B).** **10.** Append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Material spec — `Saved/Generated/day8_material_spec.json` (pin names to be confirmed in step 1)
+```json
+{"asset_path":"/Game/Challenge/Materials/M_RockTriplanar","clear_existing":true,
+ "graph_spec":{"nodes":[
+  {"id":"TexColor","class":"TextureObject","props":{"Texture":"/Game/Imported/AmbientCG/Rock030_2K-JPG_Color"},"pos":[-900,-200]},
+  {"id":"TexRough","class":"TextureObject","props":{"Texture":"/Game/Imported/AmbientCG/Rock030_2K-JPG_Roughness"},"pos":[-900,100]},
+  {"id":"TexNormal","class":"TextureObject","props":{"Texture":"/Game/Imported/AmbientCG/Rock030_2K-JPG_NormalGL","SamplerType":"SAMPLERTYPE_Normal"},"pos":[-900,400]},
+  {"id":"TileSize","class":"Constant","props":{"R":400.0},"pos":[-900,650]},
+  {"id":"Contrast","class":"Constant","props":{"R":2.0},"pos":[-900,750]},
+  {"id":"WAT_Color","class":"MaterialFunctionCall","props":{"MaterialFunction":"/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"},"pos":[-450,-200]},
+  {"id":"WAT_Rough","class":"MaterialFunctionCall","props":{"MaterialFunction":"/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedTexture"},"pos":[-450,100]},
+  {"id":"WAN","class":"MaterialFunctionCall","props":{"MaterialFunction":"/Engine/Functions/Engine_MaterialFunctions01/Texturing/WorldAlignedNormal"},"pos":[-450,400]}],
+ "connections":[
+  {"from":"TexColor","to":"WAT_Color","to_pin":"TextureObject"},{"from":"TileSize","to":"WAT_Color","to_pin":"TextureSize"},{"from":"Contrast","to":"WAT_Color","to_pin":"ProjectionTransitionContrast"},
+  {"from":"TexRough","to":"WAT_Rough","to_pin":"TextureObject"},{"from":"TileSize","to":"WAT_Rough","to_pin":"TextureSize"},{"from":"Contrast","to":"WAT_Rough","to_pin":"ProjectionTransitionContrast"},
+  {"from":"TexNormal","to":"WAN","to_pin":"TextureObject"},{"from":"TileSize","to":"WAN","to_pin":"TextureSize"},{"from":"Contrast","to":"WAN","to_pin":"ProjectionTransitionContrast"}],
+ "outputs":[
+  {"from":"WAT_Color","from_pin":"XYZTexture","to_property":"BaseColor"},
+  {"from":"WAT_Rough","from_pin":"XYZTexture","to_property":"Roughness"},
+  {"from":"WAN","from_pin":"XYZ Normal","to_property":"Normal"}]}}
+```
+
+## Smoke — `Saved/Generated/day8_smoke.json` (generated by `scratchpad/make_day8_smoke.py`)
+```json
+{"marker":"CHALLENGE_DAY8","duration":12,"sample_vars":[],"dispatch_interval":0.05,"strict_specs":true,
+ "stages":{"pre_pie":{"console":["challenge.StartTag Cave"]}},
+ "sample_spec":[
+  {"name":"player_hp","source":"gas","root":"player_pawn","attribute":"ChallengeAttributeSet.Health"},
+  {"name":"pos","source":"property","root":"player_pawn","path":"RootComponent.RelativeLocation"},
+  {"name":"vel","source":"property","root":"player_pawn","path":"CharacterMovement.Velocity"}],
+ "probe_scripts":[{"at_seconds":1.0,"python":"<WALK_CAVE>"},{"at_seconds":10.5,"python":"<STATE_PROBE>"}],
+ "log_patterns":{"must_present":["CHALLENGE_WALK registered","CHALLENGE_CAVE inside=True"],"must_absent":["Respawned"]},
+ "expect":[
+  {"id":"spawned_at_cave_x_min","op":"gte","var":"pos.x","value":11700,"when":"initial"},
+  {"id":"spawned_at_cave_x_max","op":"lte","var":"pos.x","value":12300,"when":"initial"},
+  {"id":"spawned_at_cave_y_min","op":"gte","var":"pos.y","value":10300,"when":"initial"},
+  {"id":"spawned_at_cave_y_max","op":"lte","var":"pos.y","value":10900,"when":"initial"},
+  {"id":"full_hp_initial","op":"eq","var":"player_hp","value":100,"when":"initial"},
+  {"id":"walked","op":"gt","var":"vel.len","value":50,"when":"ever"},
+  {"id":"never_fell","op":"gt","var":"pos.z","value":-150,"when":"always"},
+  {"id":"never_climbed","op":"lt","var":"pos.z","value":250,"when":"always"},
+  {"id":"reached_mouth","op":"gt","var":"pos.y","value":12750,"when":"ever"},
+  {"id":"inside_final","op":"gt","var":"pos.y","value":13000,"when":"final"},
+  {"id":"hp_full_final","op":"eq","var":"player_hp","value":100,"when":"final"},
+  {"id":"clean_log","op":"no_error"}]}
+```
+`<WALK_CAVE>` = the Day 7 walker with **waypoints** `[(12200, 11250), (12000, 12500), (12000, 13400)]` (advance at
+< 120 cm, stop at the last, 9.5 s cutoff) — the first skirts the `Checkpoint_Cave` post at (12000, 11000).
+`<STATE_PROBE>` = game-world line traces from the pawn: up +800 (ceiling), down −300 (floor); prints
+`CHALLENGE_CAVE inside=<up hit and hit actor is CragTerrain> ceiling_dz=<> floor_z=<> pos=(x, y, z)`.
+Timeline: spawn at (12000, 10600) → drop to the floor (≈ Z 66 root) → walk 1.0 s → post skirted ≈ 2 s → mouth (y 12750)
+≈ 5.5 s → target (12000, 13400) ≈ 7 s → probe at 10.5 s under the tunnel ceiling.
+`always` is used only if the schema lists it; otherwise `never_fell`/`never_climbed` become probe-computed min/max lines
+(`CHALLENGE_CAVE minz=… maxz=…`) checked as `must_present` with the expected buckets.
+
+## Verification (what "done" means)
+- `shovel_status` licence `valid` after the restart; the new log mounts `MeshPartition` with the project entry; Day 7
+  regression 12/12 before any terrain work.
+- `list_terrains` → `CragTerrain` (MPD `MPD_Crag`, material `M_RockTriplanar`, modifiers union/subtract ×2/remesh/noise),
+  `ScreeTerrain` (or the documented deletion), `ShelfTerrain`; **all 13 actions answered without error** (the calls
+  file); every `add_modifier` with empty `unknown_params` after the spelling pass.
+- Editor raycasts: dome roof hit ≥ Z 800 at (12600, 14000); tunnel ceiling hit above (12000, 13300); landscape floor
+  below it. `validate_map` clean (6 PlayerStarts), no errored Blueprints, no dirty packages.
+- `M_RockTriplanar` compiles (`validate_material` clean) and shows on the crag (screenshot, not the grid material).
+- Day 8 smoke `ok:true` (all rows PASS, `CHALLENGE_CAVE inside=True`, no `Respawned`); PIE running at `Cave` with
+  Manny inside the tunnel (`day8_05`); `LS_CaveFly` opens, scrubs and plays; `DT_GamePass` Day08 = Done.
+
+## Risks / fallbacks
+- **`editor.restart` refused or the editor never returns** → Python quit + detached `Start-Process`; the MCP server
+  drop and the schema reload are expected; a licence lapse stops the day (protocol item 2).
+- **Union on the open base sheet misbehaves** → plan B (`SM_CragDome` → `convert_mesh_to_terrain` is the crag,
+  `create_terrain` is the apron); still 13 actions.
+- **Param spelling** (`BooleanOp`/`boolean_op`, `TessellationLevel`, `target_edge_length`, `Intensity`) →
+  `unknown_params` echo → re-issue; values `Union`/`Subtract`.
+- **Tunnel pivot / placement** → bounds check before the Subtract; wrong place → `set_modifier_params`/`move_actor`
+  on the host, or `remove_modifier` + re-add.
+- **`import_heightmap_terrain` lands at the origin (no location param) and cannot be moved** → `delete_actors`,
+  finding logged (the action was still exercised); **it must never be left over the ford**.
+- **No editor collision on the MegaMesh** → Python `set_collision_enabled` on `MeshPartitionCollisionComponent`; PIE
+  proves the walk regardless.
+- **Nanite rebuild lag** → `rebuild_terrain` + camera move before captures; a stale viewport is not a failure.
+- **Pines inside the dome/tunnel** (the IFA-by-GUID load fails) → the smoke decides for the tunnel; visual pines
+  through the roof are documented (Day 6 ToDo 6 stays open) — shifting the tunnel path in X is the only cheap fix.
+- **Dark interior** (Lumen, no light) → screenshots may be dim; acceptable for the proof; no lights added today.
+- **WP dirty/unsaveable packages** after deletions → `save_level {force:true}` (Day 7); never relaunch mid-save.
+- **Scope**: nav bounds/rebuild stay on Day 9 (its brief lists them; a 180 × 200 m auto-rebuild on the game thread
+  today would only add risk); no C++, no `git add/commit`; `.md` only under `Docs/`.
+
+**Outcome (2026-09-23)** — executed as planned with these deviations: (1) the editor had already been restarted once by
+Shovel's self-update before the session's `editor.restart` (0.30.0 → 0.31.0; `save_packages` now needs `packages`);
+(2) `create_terrain` left the base provider actor at the origin (the sheet sat over the ford) and `create_definition`
+made a definition without build variants, so nothing existed in PIE until the provider was moved and the variants were
+copied from `MPD_Default` — the Day 8 log's findings 1 and 2; (3) the union on the open sheet worked (plan B not
+needed), with "cracks" warnings in the log; (4) `import_heightmap_terrain` landed at the origin and was moved, the
+converted shelf was raised to Z 40; (5) the foliage actor loaded by GUID and 24 pines were cleared (19 via Shovel,
+5 via the HISM); (6) the sequencer/cinematic captures were black, the chamber capture used the unlit view mode;
+(7) the first Day 8 smoke passed its 12 rows without a cave — the ceiling-trace `must_present` line caught it; the
+second run passed 12/12 with `inside=True`. Day 7 regression 12/12. PIE left at `Cave` inside the tunnel.
+
+# Day 9 execution plan (session 2026-09-24, after Day 8)
+
+> The full 14-day master plan (briefs + the Day 2–8 execution plans) lives in `Docs/challenge-game-pass-plan.md`.
+> This file holds only the current day. After approval this section is appended to the Docs copy (step 10).
+
+## Context
+
+Day 9 is the calendar's **builder's note** (Sun 09-13, no media): Shovel speaks the MCP `tasks` extension for its
+long-running jobs; the reply makes the point that a job that *failed* is `completed` with `isError:true`, while
+`failed` is reserved for a protocol error. The board's build goal: **`AChallengeAIController` + BT tasks, navmesh via
+an async job, audio foundation**, ending in PIE at `Camp`. The proof in this project: the navmesh rebuild of the
+180 × 200 m nav bounds runs as `editor.rebuild_navigation` → `async_job_id` → `shovel_get_async_job` polls (every
+poll recorded — the status vocabulary is the story), the C++ AI controller turns perception into blackboard keys, the
+two C++ BT tasks drive a probe bandit that patrols, hears, sees, chases and hits Manny at the camp (a typed smoke, not
+a screenshot), and the audio foundation (classes, submixes, attenuation, wind + river MetaSounds, a whoosh bound to
+AI hearing) plays from the first frame. Nav bounds were deferred here from Day 8.
+
+**Session-start facts (verified 2026-09-24, read-only)**
+- The editor is still the Day 8 instance (pid 20392, up since 09-23 16:44; Shovel 0.31.0, 1696 actions, licence
+  `valid` until 2026-10-15), PIE stopped, **30 dirty ghost `__ExternalActors__` packages** (no files on disk — Day 8
+  finding 5; `save_packages` cannot save them). `UUnrealEdEngine::CloseEditor()` (what Python `quit_editor()` calls)
+  goes straight to `RequestEngineExit` — no save prompt — so the ghosts die with the process. The project DLL dates
+  from the Day 6 build (09-16 07:34): no C++ since.
+- `validate_map`: compile clean, 6 PlayerStarts, `nav_built:false`, `nav_bounds_volumes:0`, `pie_ready:false` ("add
+  `ai.add_nav_bounds_volume`, then build"); no `RecastNavMesh` yet (`get_navmesh_config` errors); nav system
+  `bAutoCreateNavigationData:true`, one supported agent `Default` r 35 / h 144; `DefaultEngine.ini` has no navigation
+  section.
+- No project audio (`search_audio_assets "/Game/"` → 0). Shovel's `MonolithAudioRuntime` is a **Runtime** module and
+  `Shovel` is enabled for all targets in `Challenge.uproject`, so `bind_sound_to_perception`'s asset user data is
+  packaging-safe; its `UMonolithAudioPerceptionSubsystem` hooks `UAudioComponent::OnAudioPlayStateChangedNative` and
+  fires `MakeNoise` for **owner-attached** components only (`PlaySoundAtLocation` is not covered).
+- 5.8 API confirmed by `verify_symbols`: `UBTTask_SetKeyValueName` / `…Bool` / `…Vector` / `…Object` exist
+  (`BehaviorTree/Tasks/BTTask_SetKeyValue.h`) → Day 11's spec vocabulary holds; `AAIController::RunBehaviorTree`,
+  `UseBlackboard`, `SetGenericTeamId` (`TeamID` member), `UAIPerceptionComponent::ConfigureSense` / `SetDominantSense`,
+  `FAIStimulus::WasSuccessfullySensed`, `UAISense::GetSenseID`, `UBTTaskNode::ExecuteTask`,
+  `FBlackboardKeySelector::AddVectorFilter`, `UNavigationSystemV1::K2_GetRandomReachablePointInRadius`,
+  `UGameplayStatics::SpawnSound2D` / `SpawnSoundAttached`, `UAudioComponent::FadeIn`. `UAISense_Hearing` does **not**
+  drop a listener's own noises (the instigator only sets the team id) → the controller filters self / friendly stimuli.
+  `ARecastNavMesh::bIsWorldPartitioned` exists (config, edit-conditioned on `bAllowWorldPartitionedNavMesh`).
+- Existing hooks: `AChallengeCharacterBase` footstep timer (`MakeNoise 0.5` + `ReportNoiseEvent` "Footstep" r 1200
+  every 0.4 s) and `PerformMeleeSweep` "Attack" noise r 2500; `AChallengePlayerCharacter.StimuliSource` registered for
+  Sight + Hearing; `AChallengeEnemyCharacter` (`AutoPossessAI PlacedInWorldOrSpawned`, `DoMeleeAttack`,
+  `GetNextPatrolPoint`, `PatrolPoints`) carries the `// ToDo Day 9`; `AChallengePlayerController` carries
+  `// ToDo Day 9: AmbientMusic`; `BP_TrainingDummy` stays `AutoPossessAI Disabled` (the Day 4 smoke must stay 8/8).
+- Shovel shapes: `ai.set_navmesh_config` has **no runtime-generation param** (agent / cell / tile only) →
+  `RuntimeGeneration` goes through `editor.set_actor_uproperties`; `ai.add_nav_bounds_volume {location, extent,
+  folder_path}`; `editor.rebuild_navigation {force_rebuild}` → `{async_job_id}` → `shovel_get_async_job {job_id}`;
+  `ai.rebuild_navigation {save_after, timeout_seconds}` (sync fallback); `ai.get_navmesh_stats`, `get_nav_build_status`,
+  `test_path {start, end}` (bool), `find_path`, `project_point_to_navigation`, `navigation_raycast`;
+  `ai.create_blackboard {save_path}`, `batch_add_bb_keys {asset_path, keys:[{name, type, base_class?}]}`,
+  `build_behavior_tree_from_spec {save_path, spec:{root:{node_class, children:[{node_class, properties, decorators?}]}},
+  strict_mode}` (`FBlackboardKeySelector` props resolve by key name), `create_bt_from_template {save_path, template:
+  "patrol"}`, `export_bt_spec`, `get_bt_node_properties`, `set_pawn_ai_controller_class {blueprint_path,
+  controller_class}`; `audio.create_sound_class {asset_path, parent_class, properties}`, `create_sound_submix
+  {asset_path, parent_submix}`, `create_sound_attenuation {asset_path, settings}`, `create_looping_ambient_metasound
+  {asset_path, sound_wave, lfo_frequency, pitch_range}`, `create_oneshot_sfx {asset_path, sound_wave}`,
+  `bind_sound_to_perception {asset_path, loudness, max_range, tag}`, `apply_audio_template {asset_paths, template:
+  {sound_class, attenuation, submix, looping}}`; `ui.import_sound_from_bytes {destination, bytes_b64, format_hint:"wav",
+  settings:{loop}, save}` (`create_test_wave` is sine-only); `mesh.spawn_actor {class_or_mesh:"AmbientSound", location,
+  name, folder, properties:{"Component.Field"}}`; `run_pie_smoke`: `sample_spec {source:"blackboard", root:
+  "actor:<substr>", key}` and `actor_setup:[{class, count, locations}]` (reported with `spawned_count`).
+
+## Deliverables
+
+### A. C++ (`Source/Challenge/`, one batch, C++23, `TObjectPtr<>`, private functions last, every `// ToDo` kept unless implemented)
+
+| File | Class | Content |
+|---|---|---|
+| `AI/ChallengeAIController.h/.cpp` (new) | `AChallengeAIController : AAIController` | ctor: `SetPerceptionComponent(*CreateDefaultSubobject<UAIPerceptionComponent>("AIPerception"))`, `UAISenseConfig_Sight` (radius 2500, lose 3000, angle 70°, `DetectionByAffiliation` enemies + neutrals, MaxAge 5) + `UAISenseConfig_Hearing` (range 2500, enemies + neutrals, MaxAge 4) default subobjects (editable per BP in the Perception component), dominant sense Sight, `TeamId 2`. Props (EditDefaultsOnly): `TObjectPtr<UBehaviorTree> BehaviorTree` (default tree; the pawn's `BehaviorTree` wins), `FName TargetActorKey="TargetActor"`, `LastKnownLocationKey`, `NoiseLocationKey`, `HasNoiseKey="bHasNoise"`, `CanSeePlayerKey="bCanSeePlayer"`, `float LoseTargetDelay=4`, `uint8 TeamId=2`. `OnPossess` → `SetGenericTeamId`, tree = pawn override ?: default → `StartBehavior(tree)` (`UseBlackboard` from the tree's BB + `RunBehaviorTree`) + log `ChallengeAIController %s possessed %s, running %s`; `OnUnPossess` stops the brain; `BeginPlay` binds `PerceptionComponent->OnTargetPerceptionUpdated` → `HandleTargetPerceptionUpdated(AActor*, FAIStimulus)` (UFUNCTION): drop `Actor == GetPawn()` and Friendly attitude (`FGenericTeamId::GetAttitude(GetPawn(), Actor)`); Sight sensed → `TargetActor` (object), `bCanSeePlayer=true`, `LastKnownLocation`; sight lost → `bCanSeePlayer=false`, `LastKnownLocation=stimulus`, `LoseTargetDelay` timer → `ClearTarget()`; Hearing → `NoiseLocation`, `bHasNoise=true`, log `%s heard %s (tag %s) at …`. Public `BlueprintCallable`: `StartBehavior(UBehaviorTree*)`, `ClearTarget()`, `ClearNoise()`; `BlueprintPure`: `GetTargetActor()`, `CanSeeTarget()`, `HasNoise()` |
+| `AI/BTTask_ChallengeNextPatrolPoint.h/.cpp` (new) | `UBTTask_ChallengeNextPatrolPoint : UBTTask_BlackboardBase` | `BlackboardKey` Vector filter (default `PatrolLocation`), optional `PatrolIndexKey` (Int filter, default `PatrolIndex`), `WanderRadius 800`; `ExecuteTask`: pawn `AChallengeEnemyCharacter` → `GetNextPatrolPoint()` → its location; no points → `K2_GetRandomReachablePointInRadius` around `GetHomeLocation()`; writes the vector (+ index) → Succeeded, else Failed; `GetStaticDescription` |
+| `AI/BTTask_ChallengeMeleeAttack.h/.cpp` (new) | `UBTTask_ChallengeMeleeAttack : UBTTask_BlackboardBase` | `BlackboardKey` Object filter (default `TargetActor`), `bFaceTarget=true` (yaw the pawn at the target before the swing); `ExecuteTask`: `AChallengeEnemyCharacter::DoMeleeAttack()` → Succeeded; no enemy pawn / dead → Failed |
+| `Characters/ChallengeEnemyCharacter.h/.cpp` | `AChallengeEnemyCharacter` | ctor `AIControllerClass = AChallengeAIController::StaticClass()`; `TObjectPtr<UBehaviorTree> BehaviorTree` (EditAnywhere, overrides the controller default); `HomeLocation` (Transient, set in `BeginPlay`) + `BlueprintPure GetHomeLocation()`; the Day 9 ToDo becomes a pointer comment (implemented) |
+| `Core/ChallengePlayerController.h/.cpp` | `AChallengePlayerController` | `TObjectPtr<USoundBase> AmbientMusic`, `AmbientMusicVolume 0.5`, `AmbientMusicFadeIn 3` (EditDefaultsOnly, Category `Audio`); `UFUNCTION(BlueprintCallable) StartAmbientMusic()` (once: `SpawnSound2D(bAutoDestroy=false)` + `FadeIn`, log `AmbientMusic started: %s`) / `StopAmbientMusic(float FadeOut)`; `BlueprintPure IsAmbientMusicPlaying()`; `bAmbientMusicPlaying` (Transient, BlueprintReadOnly — the smoke samples it); `AmbientMusicComponent` (Transient); `OnPossess` → `StartAmbientMusic()`; the Day 9 ToDo removed (implemented) |
+| `Characters/ChallengeCharacterBase.h/.cpp` | `AChallengeCharacterBase` | `TObjectPtr<USoundBase> AttackSound` (EditDefaultsOnly, `Challenge|Audio`); `PerformMeleeSweep` → `SpawnSoundAttached(AttackSound, GetRootComponent())` (owner-attached so the Shovel perception binding fires) before the existing `MakeNoise` |
+
+`Build.cs`: `AIModule`, `NavigationSystem`, `GameplayTasks` are already public; `suggest_build_cs_deps` on the three
+new `.cpp` files decides (expect nothing). `.uproject` / inis unchanged. `lint_header` on the four touched headers.
+
+### B. Content (after the relaunch)
+| Item | Details |
+|---|---|
+| Nav | `NavMeshBoundsVolume` centre (6000, 5000, 0) extent (9000, 10000, 1500), folder `Challenge/AI`, non-spatial; auto-created `RecastNavMesh-Default` → `RuntimeGeneration=Dynamic`, non-spatial; tiles built by the async job |
+| `/Game/Challenge/AI/BB_Bandit` | keys `TargetActor` (Object/Actor), `LastKnownLocation`, `NoiseLocation`, `PatrolLocation` (Vector), `bHasNoise`, `bCanSeePlayer` (Bool), `PatrolIndex` (Int), `State` (Name) — the Day 11 list, created now because the controller writes them |
+| `/Game/Challenge/AI/BT_ProbePatrol` | from spec (strict): Selector → **Chase/Melee** [`BTDecorator_Blackboard TargetActor IsSet abort Both`]: `SetKeyValueName State=Chase` → `MoveTo TargetActor r 150 track` → `SetKeyValueName State=Melee` → `BTTask_ChallengeMeleeAttack` → `Wait 2.0`; **Investigate** [`bHasNoise IsSet abort Both`]: `State=Investigate` → `MoveTo NoiseLocation r 100` → `Wait 1` → `SetKeyValueBool bHasNoise=false`; **Patrol**: `State=Patrol` → `BTTask_ChallengeNextPatrolPoint` (PatrolLocation / PatrolIndex) → `MoveTo PatrolLocation r 80` → `Wait 1 ± 0.5`; blackboard `BB_Bandit`; `validate` / `lint` / `generate_bt_diagram` clean |
+| `/Game/Challenge/AI/BP_ProbeBandit` | parent `ChallengeEnemyCharacter`; Mesh `SKM_Quinn_Simple` + `ABP_Unarmed` (Day 4 pattern); CDO `BehaviorTree=BT_ProbePatrol`; `AIControllerClass` = `ChallengeAIController` (C++ default, read back); **never placed in the level** — spawned by the smoke's `actor_setup` and by the end protocol only (the Day 3–8 smokes at `Camp` must not meet a hostile) |
+| Audio (`/Game/Challenge/Audio/`) | waves from `Scripts/gen_ambient_waves.py` (host Python, stdlib `wave`): `Waves/SW_WindLoop` (8 s brown noise with a slow swell, seamless loop), `Waves/SW_RiverLoop` (6 s filtered noise, loop), `Waves/SW_AttackWhoosh` (0.35 s burst, pitch-down) via `import_sound_from_bytes`; classes `Classes/SC_Master` → `SC_SFX` (→ `SC_Ambient`), `SC_Music`, `SC_Voice`; submixes `Submixes/Submix_Ambient`, `Submix_Music`; `ATT_Default` (sphere, inner 600, falloff 1900 → silent at 2500, NaturalSound); MetaSounds `MS_WindLoop` (`create_looping_ambient_metasound`, LFO 0.15, pitch 0.92–1.06), `MS_RiverLoop` (LFO 0.4, pitch 0.97–1.03), `MS_AttackWhoosh` (`create_oneshot_sfx`); templates: wind → `SC_Music` + `Submix_Music`; river → `SC_Ambient` + `ATT_Default` + `Submix_Ambient`; whoosh → `SC_SFX` + `ATT_Default`; `bind_sound_to_perception MS_AttackWhoosh {loudness 1, max_range 2500, tag "AttackSound"}` (`create_synthesized_tone` is skipped on purpose: an oscillator patch may never finish, and an attached component would drone) |
+| Placement / CDOs | `Ambient_River` (`AmbientSound`, (0, 0, −250) at the ford, `MS_RiverLoop`, folder `Challenge/Audio`, non-spatial); `BP_ChallengePlayerController.AmbientMusic = MS_WindLoop`; `BP_ChallengeCharacter.AttackSound = MS_AttackWhoosh` (the dummy never attacks — left unset) |
+| `DT_GamePass` | `Day09` `InProgress` at the start → `Done` at the end |
+| Files (`Saved/Generated/`) | `day8_regression_report_<id>.json`, `day4_regression_report_<id>.json`, `day9_build_log.txt` (UBT tail + DLL time), `day9_nav_job.json` (**every** `shovel_get_async_job` poll, verbatim), `day9_nav_probe.json` (config read-backs, stats, `test_path` ×3, `find_path`, projections, the crag raycast), `day9_bt_template_export.json`, `day9_bt_probe_spec.json`, `day9_bt_probe_export.json`, `day9_bb_bandit.json`, `day9_audio_manifest.json` (assets, read-backs, the binding), `day9_wind_loop.wav`, `day9_river_loop.wav`, `day9_attack_whoosh.wav`, `day9_smoke.json`, `day9_probe_walk_camp.py`, `day9_probe_ai_state.py`, `day9_smoke_report_<id>.json`; `Scripts/gen_ambient_waves.py` |
+| Screenshots (`Saved/Screenshots/Challenge/`) | `day9_01_navmesh_editor.png` (`show Navigation` in the level viewport, camera (6000, 5000, 9000) looking down at the bounds), `day9_02_navmesh_camp.png` (camera (−1500, −6500, 700) → (0, −4000, 0): the green mesh on the camp pad, flag toggled back afterwards), `day9_03_pie_camp.png` (PIE at `Camp`, HUD), `day9_04_pie_probe.png` (the probe bandit spawned 30 m east, camera turned toward it) |
+
+### C. Docs / memory
+- `Docs/challenge-game-pass.md`: row 9 ✅ + date; geography rows (Nav bounds ✅, `RecastNavMesh-Default`,
+  `Ambient_River`); Day 9 brief "Done" pointer; Day 9 log (deliverables, the async-job table with every poll's
+  status / progress fields, the regression + smoke tables, nav read-backs incl. the crag answer, BT mermaid, audio
+  manifest, actions per namespace, clip notes n/a, carry-over ToDos); Day 10 brief (`project_point_to_navigation` as an
+  option for `challenge_snap_to_ground`); Day 11 brief (`BB_Bandit` exists; `BTTask_SetKeyValueName` confirmed; the
+  controller's key names / sight + hearing defaults / `TeamId 2` (so `set_ai_team` is optional); `AIControllerClass`
+  defaults to `ChallengeAIController`; `BT_ProbePatrol` + its export as the spec reference; `BP_ProbeBandit` as the
+  `BP_Bandit` pattern; PIE nav = Dynamic runtime generation); Day 12 brief (`SC_*`, `Submix_*`, `ATT_Default`,
+  `AmbientMusic` on the PC → `Music_Campfire` ducks or replaces it; `AttackSound` slot on the character base);
+  Day 13 brief (add `day9_smoke.json`; nav packages; `MonolithAudioRuntime` ships in the package — check
+  `pipeline.release_readiness`); Day 14 brief (`actor_setup` spawn pattern for the chase shot); protocol paragraph
+  "**C++ cycle with ghost packages** (Day 9)"; claim-ledger row 9 (job id + status vocabulary); registry rows.
+- `Docs/challenge-game-pass-plan.md`: append this section as "# Day 9 execution plan" (+ an Outcome paragraph at the
+  end); mark the Day 9 brief "→ see the Day 9 execution plan".
+- Memory: `challenge-game-pass-sessions.md` (Day 9 done, next Day 10 = custom tools: `toolset.register` ×2, asset
+  census, `audit_orphan_assets`, camp props; PIE at `Camp`); `shovel-environment-quirks.md` (Day 9 findings: the
+  async-job shape, `set_navmesh_config` without runtime generation, the quit with ghost packages, `import_sound_from_bytes`,
+  BT spec property spellings, the blackboard sample shape — whichever turn out true).
+
+## Steps (in order)
+
+**0. Start protocol** — `set_data_table_rows Day09 InProgress` + `save_packages [DT]`; **Day 8 regression**
+`day8_smoke.json` → `poll_pie_smoke` → `scratchpad/summarize_smoke.py` → 12/12 + `CHALLENGE_CAVE inside=True`
+(the previous day's smoke, before anything changes). Board row 🔄 (docs at the end).
+
+**1. C++ batch** — write §A (Write tool per file), `source.lint_header` ×4, `suggest_build_cs_deps` ×3 → reconcile
+`Build.cs`. Host `python Scripts/gen_ambient_waves.py` (no editor needed) and check the three WAVs with the stdlib
+`wave` reader (rate, frames, duration).
+
+**2. C++ cycle** (Day 6 path; `build_run` is unavailable once the editor quits)
+1. `is_pie_active` false → `list_dirty_packages` (the 30 ghosts have no files — nothing to save; anything else → `save_packages`).
+2. Python `import unreal; unreal.SystemLibrary.quit_editor()` (a transport error means it worked) → poll `Get-Process UnrealEditor` gone (≤ 90 s; fallback `CloseMainWindow()`; a process still alive after 3 min is reported to the user, not killed).
+3. Delete stale `Binaries/Win64/UnrealEditor-Challenge*.patch_*`; `Engine\Build\BatchFiles\Build.bat ChallengeEditor Win64 Development -Project="<uproject>" -WaitMutex` (Day 6: 38 s; expect ~60–90 s) → `Result: Succeeded` + the DLL timestamp → `day9_build_log.txt`. Errors → fix → rebuild (editor stays down).
+4. Relaunch **detached**: `Start-Process "C:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList '"<uproject>"'` → poll `http://127.0.0.1:9417/health` (background loop, ≤ 6 min) → `ToolSearch` reload of `mcp__shovel__*` → `shovel_status` (licence `checking` → `valid` ~30 s; still invalid → `shovel_reload_license` → stop and tell the user) → `dialogs` empty (an autosave-restore dialog would show here) → `trigger_project_reindex` → `verify_symbols` [`AChallengeAIController::StartBehavior`, `UBTTask_ChallengeMeleeAttack::ExecuteTask`, `UBTTask_ChallengeNextPatrolPoint::ExecuteTask`, `AChallengePlayerController::StartAmbientMusic`] → `ai.list_bt_node_classes` lists both `BTTask_Challenge*` tasks.
+5. Warm-up PIE (`start_pie` → 5 s → `stop_pie`); if the log shows a shader batch, wait for `=== Material stats ===`. **Day 4 regression** `day4_smoke.json` (8/8 — `PerformMeleeSweep` changed; `AttackSound` unset → silent) and **Day 8 regression** again (12/12).
+
+**3. Nav — the async-job take** (every request / response into `day9_nav_probe.json`, every poll into `day9_nav_job.json`)
+1. `ai.add_nav_bounds_volume {location:{x:6000,y:5000,z:0}, extent:{x:9000,y:10000,z:1500}, folder_path:"Challenge/AI"}` → `list_nav_bounds_volumes` → `mesh.get_level_actors` finds `RecastNavMesh-Default` (auto-created) → `set_actor_uproperties` `NavMeshBoundsVolume {bIsSpatiallyLoaded:false}` and `RecastNavMesh-Default {RuntimeGeneration:"Dynamic", bIsSpatiallyLoaded:false}` → `ai.get_navmesh_config` + Python read-back (`runtime_generation`, `is_world_partitioned`, tile / cell size).
+2. `editor.rebuild_navigation {}` → `{async_job_id}` → `shovel_get_async_job {job_id}` every 5 s until terminal (cap 5 min); record `status` / `progress` / `message` / `result` verbatim (the `completed` + `isError` vs `failed` vocabulary is the day's headline). Fallback if the action returns no job or the job never terminates: `ai.rebuild_navigation {timeout_seconds:120, save_after:true}` and record the finding.
+3. `ai.get_navmesh_stats` (tiles > 0), `get_nav_build_status`, `validate_map` (`nav_built:true`, `nav_tiles`, `pie_ready:true`). If `bIsWorldPartitioned` is true and the editor built 0 tiles: set it false (`set_actor_uproperties`) and rebuild (Dynamic runtime generation needs no chunk actors).
+4. `ai.test_path` Camp (0, −4000, 0) → EnemyCamp (6000, 2500, −47), EnemyCamp → Cave (12000, 10600, −34), Camp → Cave; `find_path` Camp → EnemyCamp (length); `project_point_to_navigation` at the tunnel floor (12000, 13300, −16) and the dome centre (12600, 14000, −15); `navigation_raycast` (12000, 12750, −15) → (12600, 14000, −15) — records whether the editor navmesh knows the crag (preview sections) at all; at runtime Dynamic generation sees the PIE-compiled collision.
+5. `list_dirty_packages` → `save_packages` (bounds volume + nav data external packages + the map) → `validate_map` again → captures `day9_01` / `day9_02` (`run_console_command "show Navigation"` in the editor viewport → capture → toggle back).
+
+**4. Audio foundation** (every request / response into `day9_audio_manifest.json`)
+1. `ui.import_sound_from_bytes` ×3 (base64 from the WAVs; loops flagged `settings:{loop:true}`) → `get_sound_wave_info` ×3 (rate, duration, looping). Fallback for a refused payload: Python `unreal.AssetImportTask`.
+2. `create_sound_class` ×5 (parents as in §B) → `get_sound_class_hierarchy`; `create_sound_submix` ×2 → `get_submix_hierarchy`; `create_sound_attenuation ATT_Default {settings}` → `get_attenuation_settings` (confirm the field spellings: `bAttenuate`, `AttenuationShape`, `AttenuationShapeExtents`, `FalloffDistance`, `DistanceAlgorithm`; wrong ones → `set_attenuation_settings` with the echoed names).
+3. `create_looping_ambient_metasound` ×2, `create_oneshot_sfx` → `validate_metasound` ×3 → `apply_audio_template` ×3 (class / attenuation / submix per §B) → `find_sounds_without_class` = 0 under `/Game/Challenge/Audio`.
+4. `bind_sound_to_perception MS_AttackWhoosh` → `get_sound_perception_binding` → `list_perception_bound_sounds`.
+5. `mesh.spawn_actor {class_or_mesh:"AmbientSound", location:[0,0,-250], name:"Ambient_River", folder:"Challenge/Audio", properties:{"AudioComponent.Sound":"/Game/Challenge/Audio/MS_RiverLoop", "bIsSpatiallyLoaded":false}}` (fallback: Python `spawn_actor_from_class` + `audio_component.set_sound`) → `get_actor_info`; `set_cdo_property` `BP_ChallengePlayerController.AmbientMusic` and `BP_ChallengeCharacter.AttackSound` → `compile_blueprint` ×2 → `get_cdo_properties` read-backs → `save_packages`.
+
+**5. AI probe assets**
+1. `create_blackboard BB_Bandit` → `batch_add_bb_keys` (8 keys) → `get_blackboard` → `day9_bb_bandit.json`.
+2. `create_bt_from_template {template:"patrol", save_path:"/Game/Tests/Monolith/BT_Template_Patrol"}` → `export_bt_spec` → `day9_bt_template_export.json` (decorator / MoveTo / key-selector spellings). A non-strict dry build of one `BTTask_SetKeyValueName` node into `/Game/Tests/Monolith/BT_ProbeDry` → `get_bt_node_properties` (the value property's name) → `project.cleanup_generated_assets {dry_run:false}`.
+3. `build_behavior_tree_from_spec {save_path:"/Game/Challenge/AI/BT_ProbePatrol", strict_mode:true, spec}` (spec per §B, saved as `day9_bt_probe_spec.json`) → `set_bt_blackboard BB_Bandit` if the spec has no blackboard field → `validate_behavior_tree`, `lint_behavior_tree`, `auto_arrange_bt`, `generate_bt_diagram`, `export_bt_spec` → `day9_bt_probe_export.json`. A node that does not resolve → `add_bt_node` / `add_bt_decorator` / `set_bt_node_property` with GUIDs from `get_bt_graph`.
+4. `blueprint.create_blueprint BP_ProbeBandit {parent_class:"ChallengeEnemyCharacter"}` → `set_component_property Mesh SkeletalMeshAsset SKM_Quinn_Simple` → `set_anim_class ABP_Unarmed` → `set_cdo_property BehaviorTree` → `get_cdo_properties` (`AIControllerClass` = `ChallengeAIController` from C++; else `set_pawn_ai_controller_class`) → `compile_blueprint` → `save_packages` → `list_errored_blueprints` empty.
+5. Live check before the smoke: plain `start_pie` at `Camp` → Python spawns one `BP_ProbeBandit` at (1500, −3600, 120) → 6 s → `ai.runtime_get_all_bb_values {actor:"ProbeBandit"}`, `runtime_get_bt_state`, `runtime_get_perceived_actors` → the key names and the object-key sample shape for the smoke → `stop_pie`.
+
+**6. Smoke** — `run_pie_smoke` with `day9_smoke.json` (below) → `poll_pie_smoke` → `summarize_smoke.py` → `ok:true`.
+Failure triage: `spawned_count 0` → class path; `bandit_vel` never > 50 → nav (tiles, `test_path` from the spawn point);
+`sees` never true → the sight cone never met Manny (the Investigate branch should have turned it; check the hearing
+line) → move the spawn to (1200, −3800) or add a second walker leg; `player_hp` untouched → melee radius / `MoveTo`
+acceptable radius (150 → 120).
+
+**7. End protocol** — `save_packages` → `validate_map` (`pie_ready:true`) → `list_errored_blueprints` →
+`run_console_command "challenge.StartTag Camp"` → `start_pie` (leave running) → `capture_viewport {include_hud:true}` →
+`day9_03` → Python spawns one `BP_ProbeBandit` at (3000, −4000, 120) (30 m east, outside the sight radius: it wanders
+until the human walks over) → `pie.set_control_rotation` yaw 0 (look east) → 3 s → `day9_04` → Python read-back line
+`CHALLENGE_AI_END state=… music=… river=…` → `set_data_table_rows Day09 Done` + `save_packages [DT]`. PIE stays at `Camp`.
+
+**8. Docs + memory (§C).** **9.** Append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Smoke — `Saved/Generated/day9_smoke.json` (generated by `scratchpad/make_day9_smoke.py`)
+```json
+{"marker":"CHALLENGE_DAY9","duration":16,"sample_vars":[],"dispatch_interval":0.1,"strict_specs":true,"settle_timeout":20,
+ "stages":{"pre_pie":{"console":["challenge.StartTag Camp"]}},
+ "actor_setup":[{"class":"/Game/Challenge/AI/BP_ProbeBandit","count":1,"locations":[[1500,-3600,120]]}],
+ "sample_spec":[
+  {"name":"sees","source":"blackboard","root":"actor:ProbeBandit","key":"bCanSeePlayer"},
+  {"name":"noise","source":"blackboard","root":"actor:ProbeBandit","key":"bHasNoise"},
+  {"name":"state","source":"blackboard","root":"actor:ProbeBandit","key":"State"},
+  {"name":"target","source":"blackboard","root":"actor:ProbeBandit","key":"TargetActor","required":false},
+  {"name":"bandit_vel","source":"property","root":"actor:ProbeBandit","path":"CharacterMovement.Velocity"},
+  {"name":"player_hp","source":"gas","root":"player_pawn","attribute":"ChallengeAttributeSet.Health"},
+  {"name":"vel","source":"property","root":"player_pawn","path":"CharacterMovement.Velocity"},
+  {"name":"music","source":"property","root":"player_controller","path":"bAmbientMusicPlaying"},
+  {"name":"respawns","source":"property","root":"game_mode","path":"RespawnCount"}],
+ "probe_scripts":[{"at_seconds":1.0,"python":"<WALK_CAMP>"},{"at_seconds":14.5,"python":"<AI_STATE_PROBE>"}],
+ "log_patterns":{"must_present":["ChallengeAIController","AmbientMusic started","CHALLENGE_AI sees=True","melee sweep: 1 victim"],
+                 "must_absent":["Respawned"],"observe_only":["heard Footstep","heard AttackSound"]},
+ "expect":[
+  {"id":"music_on_final","op":"eq","var":"music","value":true,"when":"final"},
+  {"id":"patrol_first","op":"becomes_within","var":"state","value":"Patrol","seconds":4},
+  {"id":"bandit_moved","op":"gt","var":"bandit_vel.len","value":50,"when":"ever"},
+  {"id":"player_walked","op":"gt","var":"vel.len","value":50,"when":"ever"},
+  {"id":"sees_within_10s","op":"becomes_true_within","var":"sees","seconds":10},
+  {"id":"chase_ever","op":"eq","var":"state","value":"Chase","when":"ever"},
+  {"id":"melee_ever","op":"eq","var":"state","value":"Melee","when":"ever"},
+  {"id":"sees_before_chase","op":"before","var":"sees","event":"true","other_var":"state","other_event":"Chase","max_gap":2.0},
+  {"id":"player_hit","op":"lt","var":"player_hp","value":100,"when":"ever"},
+  {"id":"player_alive","op":"gte","var":"player_hp","value":50,"when":"always"},
+  {"id":"no_respawn","op":"eq","var":"respawns","value":0,"when":"always"},
+  {"id":"noise_heard","op":"eq","var":"noise","value":true,"when":"ever","severity":"warn"},
+  {"id":"clean_log","op":"no_error"}]}
+```
+`<WALK_CAMP>` = the Day 8 slate-tick walker with one leg: `do_move(1, 0)` (east, toward the probe) for 1.2 s from
+t = 1 s, then stop — footsteps for the hearing sense, a short displacement for `player_walked`, and Manny stands
+still for the melee. `<AI_STATE_PROBE>` = `AIBlueprintHelperLibrary.get_blackboard(probe)` → prints
+`CHALLENGE_AI sees=… target=… noise=… state=… hp=… music=… river_playing=…`. The `target` spec is `required:false`
+until the live check in step 5.5 shows the object-key sample shape; a `target_set` row is added then.
+Timeline: settle → spawn at (1500, −3600) 15.5 m from Manny; Patrol (wander r 800) from ~0.5 s; footsteps 1–2.2 s →
+Investigate walks the probe toward Manny → its 70° cone meets him → `bCanSeePlayer` by ~6 s → Chase 15 m at 3 m/s →
+Melee from ~9 s, 2 s cadence → HP 70–80 at 16 s.
+
+## Verification (what "done" means)
+- Day 8 regression 12/12 before and after the build; Day 4 regression 8/8 after the build; `verify_symbols` confirms
+  the four new symbols; both `BTTask_Challenge*` classes listed by `list_bt_node_classes`.
+- `day9_nav_job.json` holds a job id and a terminal status with the fields Shovel actually returns; `validate_map`
+  `nav_built:true`, `nav_tiles > 0`, `pie_ready:true`; `test_path` Camp → EnemyCamp → Cave all true; the crag
+  answer recorded either way.
+- `BB_Bandit` 8 keys; `BT_ProbePatrol` validates + lints clean; `BP_ProbeBandit` compiles, `AIControllerClass`
+  read back as `ChallengeAIController`.
+- Audio: three waves imported with the right durations / loop flags, five classes + two submixes in the hierarchies,
+  `ATT_Default` read-back matches, three MetaSounds validate, the whoosh's perception binding reads back,
+  `Ambient_River` placed, both CDOs set.
+- Day 9 smoke `ok:true` (all rows PASS; `CHALLENGE_AI sees=True`; `melee sweep: 1 victim`; no `Respawned`);
+  `validate_map` clean; no errored Blueprints; PIE running at `Camp` with the HUD, the wind loop playing and the probe
+  bandit wandering 30 m east (`day9_03`, `day9_04`); `DT_GamePass` Day09 = Done.
+
+## Risks / fallbacks
+- **Quit with 30 ghost packages** → `CloseEditor` skips the save prompt (verified in source); an autosave-restore
+  dialog on relaunch would show in `dialogs` (Shovel auto-closes slow-task modals; anything else is reported to the
+  user before continuing). Never `crash_restart_editor`, never a process-owning launch.
+- **Build errors in the new AI classes** (delegate signature, `FAISenseAffiliationFilter` bitfields, key filters) →
+  fix and rebuild while the editor is down; `verify_symbols` / `read_source` on the engine headers first.
+- **Nav**: `editor.rebuild_navigation` may return no job → `ai.rebuild_navigation` sync + finding; a WP navmesh with
+  0 editor tiles → `bIsWorldPartitioned=false` + rebuild; runtime Dynamic generation rebuilds at PIE start anyway
+  (the smoke's `bandit_moved` row is the runtime proof). The nav data actor may be spatially loaded → non-spatial.
+- **Perception never fires** → live check in step 5.5 (`runtime_get_perceived_actors`); affiliation (`DetectNeutrals`
+  because the player has no team), `StimuliSource` registration, the 70° cone (Investigate turns the probe); last
+  resort: `bDetectFriendlies` off but `TeamId 255` (no team) for the probe.
+- **BT spec spellings** (`BTTask_SetKeyValueName` value property, decorator `OperationType` / `FlowAbortMode`,
+  `bTrackMovingGoal`) → the template export + the dry build tell; strict mode refuses rather than saves a broken tree.
+- **Blackboard sampling** (`actor:ProbeBandit` root resolving the pawn vs the controller, object-key shape) → the
+  live check; `resolve_grace_seconds` 4 for the late-spawned probe; `strict_specs` keeps a wrong spec loud.
+- **`import_sound_from_bytes` payload limit** (~470 kB base64 for the wind loop) → shorter loops (4 s) or Python
+  `AssetImportTask`.
+- **Melee cadence kills Manny** → `Wait 2.0`, 16 s, `player_alive gte 50` row; `must_absent Respawned`.
+- **Scope**: no `BP_Bandit`, no camp, no `BT_Bandit` (Day 11); no music at the campfire (Day 12); no `git add/commit`;
+  `.md` only under `Docs/`; the probe pawn never lives in the level.
+
+**Outcome (2026-09-24)** — executed as planned with these deviations: (1) the first build failed on seven C4458
+errors (a local named `Blackboard` shadows `AAIController::Blackboard`) — renamed, rebuilt in 30 s; (2) the quit with
+36 ghost packages showed no prompt but the process lingered 12+ minutes after `Editor shut down` and was stopped by
+force; (3) `create_bt_from_template` failed internally and `build_behavior_tree_from_spec` (spec vocabulary `type` /
+`decorators:[{class}]`, not `node_class`) could not import the four `BTTask_SetKeyValueName.Value` names even in
+strict mode — written afterwards with `set_bt_node_property`; (4) the smoke's `actor_setup` needs the `_C` class
+path, the `before` op refuses value events, `AIBlueprintHelperLibrary` is `unreal.AIHelperLibrary` in Python and
+`GameplayStatics` has no actor spawn; (5) from 07:22 every PIE frame took 333 ms (environmental — AI, audio and
+navmesh generation ruled out), so the probe's `MoveTo` radius went 150 → 100 and its `MeleeRange` 200 → 300 before
+the smoke passed (`pie_smoke_7_072749` 13/14 + the hearing warn-row); (6) the whoosh went through
+`import_sound_from_bytes`, the two loops through `AssetImportTask` (payload size); `create_synthesized_tone` was not
+used. Day 8 regression 12/12 before and after the build, Day 4 8/8 after. The async job record: `completed`,
+`progress 1`, `result {success:true, build_time_s:0.56}`, 1197 tiles. PIE left at `Camp` with the probe bandit
+patrolling 28 m east.

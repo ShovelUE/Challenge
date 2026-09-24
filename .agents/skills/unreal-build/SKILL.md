@@ -53,6 +53,7 @@ Use the **`build.run` MCP tool** — it runs UBT for you, works editor-open or c
 
 1. `build.run({})` → returns a `task_id` (defaults: `<Project>Editor`, host platform, Development). Optional: `clean:true`, `extra_args:[…]`, `target`/`platform`/`configuration`, `project`.
 2. Poll `build.status({task_id})` until `status` is `succeeded`/`failed`. On `failed` it adds `summary` (one-line headline), `errors[]` (extracted compile/link error lines), `error_count` — read those first; `log_tail` (raw tail) is the fallback.
+   - `status:"finished"` = process gone, exit code never recorded. Outcome **unknown**, not success: read `log_tail` before trusting the binaries.
 3. Load the new binaries: `editor.restart` (or open the editor if it was closed).
 
 > Client-resolved tasks: if a call comes back with no `job_id`/`async_job_id`, your MCP client
@@ -62,6 +63,27 @@ Use the **`build.run` MCP tool** — it runs UBT for you, works editor-open or c
 - **Windows:** a full rebuild of the *editor target* fails while the editor runs (it locks the DLLs) — `build.run` returns a `warning`; close the editor first, or use Live Coding for `.cpp`-only changes.
 - **macOS/Linux:** `build.run` can run with the editor open (relink), then `editor.restart`.
 - Blocked with "A compile is already in progress … retry in N sec" → another build/Live-Coding holds the lock; wait and retry.
+
+### Toolchain preflight (`status: "toolchain_blocked"`)
+
+`build.run`/`package`/`cook` check the host toolchain first. They refuse with `status:"toolchain_blocked"` and put the report in `toolchain`: `{ok, platform, phase, issues[], fix_jobs[], env?}`. Each issue is `{id, severity: blocking|warning, message, evidence, fix:{mode, command, status?, job_log?, user_action?}}`.
+- `fix.mode:"auto"`: the proxy already started the fix. Tell the user, then retry once it's done. `job_log` is a file you can tail. `user_action` means a dialog is waiting for one click from the user.
+- `fix.mode:"user"`: needs sudo or admin. Show the user `fix.command` verbatim. Never run sudo yourself.
+- `skip_toolchain_check:true` bypasses the check. Use it only if the user says the check is wrong.
+
+| id | cause | fix |
+|---|---|---|
+| `xcode_version_unsupported` | Xcode outside engine `Engine/Config/Apple/Apple_SDK.json` Min..Max (e.g. Xcode 27.0 on UE 5.7, cap 26.9.0) → UBT "Platform Mac is not a valid platform" | auto (warning, build runs): in-range `/Applications/Xcode*.app` exists → `DEVELOPER_DIR` for that build. Else Xcode newer than cap → env `MacManualSDKSetup='{"Sdk":"<cap>"}'` for that build (UBT trusts it as installed SDK version, `EpicGames.Build/UEBuildPlatformSDK.cs` Init) — unsupported clang, may add new warnings/errors; user-exported value kept; `SHOVEL_XCODE_SDK_OVERRIDE=0` → refuse instead. Xcode below Min → user: install in-range Xcode. Editor still launches. Don't edit engine files |
+| `xcode_license` | `xcodebuild -license check` fails | user: `sudo xcodebuild -license accept` |
+| `xcode_first_launch` | new Xcode not initialised | user: `sudo xcodebuild -runFirstLaunch` |
+| `xcode_not_selected` | `xcode-select -p` = CommandLineTools / missing | user: `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` |
+| `metal_toolchain_missing` | `xcrun -sdk macosx metal -v` fails (dropped by an Xcode/OS update); blocks package/cook + editor launch | auto job: `xcodebuild -downloadComponent MetalToolchain` (~1 GB, minutes) |
+| `clt_missing` | Command Line Tools missing / older than Xcode | auto: `xcode-select --install` dialog → user clicks Install |
+| `msvc_missing` / `windows_sdk_missing` | no VS with `VC.Tools.x86.x64` / no Windows SDK in engine range | auto: VS Installer `modify --add …` started → UAC prompt. No VS at all → user installs VS 2022 |
+
+A failed `build.status` whose log shows a toolchain cause (`Unable to find valid SDK(s)`, `is not a valid platform to build`, `missing Metal Toolchain`, `No valid Visual C++ toolchain`) gets `toolchain_diagnosis: {log_findings[], preflight, summary}`, and `summary` starts with `TOOLCHAIN:`. The problem is the machine, not the code, so don't edit any code.
+
+Build ran under the `MacManualSDKSetup` override and failed → `toolchain_diagnosis.notes[]` says so, `summary` unchanged. Errors may come from the newer clang (new warnings-as-errors, deprecations) in engine/plugin headers rather than project code — tell the user; permanent fix = in-range Xcode or newer engine.
 
 ### Packaging / cooking — `build.package` / `build.cook` (proxy UAT)
 

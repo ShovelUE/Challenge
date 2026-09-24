@@ -11,6 +11,7 @@
 class UChallengeAbilitySystemComponent;
 class UChallengeAttributeSet;
 class UGameplayEffect;
+class USoundBase;
 struct FOnAttributeChangeData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnChallengeCharacterDied, AChallengeCharacterBase*, DeadCharacter);
@@ -59,6 +60,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Challenge|Noise")
 	float FootstepMaxRange = 1200.f;
+
+	/** Played attached to the root on every melee sweep (Day 9 assigns MS_AttackWhoosh, bound to AI hearing). */
+	UPROPERTY(EditDefaultsOnly, Category = "Challenge|Audio")
+	TObjectPtr<USoundBase> AttackSound;
 
 protected:
 	virtual void BeginPlay() override;

@@ -1,5 +1,6 @@
 #include "Characters/ChallengeEnemyCharacter.h"
 
+#include "AI/ChallengeAIController.h"
 #include "ChallengeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GAS/ChallengeAbilitySystemComponent.h"
@@ -8,6 +9,7 @@
 AChallengeEnemyCharacter::AChallengeEnemyCharacter()
 {
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AChallengeAIController::StaticClass();
 
 	bUseControllerRotationYaw = false;
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
@@ -51,4 +53,10 @@ AActor* AChallengeEnemyCharacter::GetNextPatrolPoint()
 
 	PatrolIndex = (PatrolIndex + 1) % Valid.Num();
 	return Valid[PatrolIndex];
+}
+
+void AChallengeEnemyCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+	HomeLocation = GetActorLocation();
 }
