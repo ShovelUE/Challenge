@@ -354,6 +354,7 @@ Kick `source.trigger_reindex` (background). Write `EditorStartupMap`/`GameDefaul
 7. `validate_behavior_tree`, `lint_behavior_tree`, `generate_bt_diagram` (mermaid → doc), save.
 **Proof session** (`run_pie_smoke`, duration 14, `settle_timeout 20`, `StartTag EnemyCamp`): sample blackboard on `actor:Bandit_1` (`aggro`=TargetActor, `sees`=bCanSeePlayer, `state`, `noise`), player Health (gas), player + bandit `CharacterMovement.Velocity`; W down 1 s / up 5 s; `expect`: `state eq Patrol initial`, `bandit_vel.len gt 50 ever`, `vel.len gt 300 ever`, `aggro becomes_within to:"set" 6 s`, `before(sees→true, state→Chase, max_gap 2.0)` (the calendar's "aggro inside 2 s"), `state eq Chase ever`, `state eq Melee ever`, `before(Chase, Melee, 10 s)`, `player_hp lt 100 ever` + `final`, `no_error`.
 **End**: PIE at `EnemyCamp`; walk in for the on-camera fight. **Record**: expectations table, `first_true_t` for `sees`/`aggro`, nav tile count, mermaid.
+**Done 2026-09-24** — see the Day 11 execution plan + Outcome at the end of this file and the Day 11 log in `challenge-game-pass.md`.
 
 ### Day 12 — Wed 09-16 — "the whole team": assets without the asset namespace
 Honesty note for the copy: concept art is a real Blender render, the character is Hyper3D-generated (if a key exists) or CC0, and it is script-auto-rigged. Adjust the tweet wording to what actually happened. Requires Blender open with the MCP addon started.
@@ -2474,3 +2475,290 @@ swallowed by the harness's `.py`-token path heuristic (comment fixed, re-run 7/7
 29 ms frames. Async job #2 `job_50716656-4bbc-1014-962d-4c872a744386` completed in 0.26 s. PIE left at `Camp`,
 `DT_GamePass` Day10 = Done through the tool, `DayStatus[9]` = 2. (9) `capture_viewport {include_hud:true}` at
 1280×720 cropped the composited board — `day10_04` / `day10_05` were captured at the native 2529×2742.
+
+# Day 11 execution plan (session 2026-09-24, after Day 10)
+
+## Context
+
+Day 11 is the calendar's **Tue 09-15 — Game AI** post: *"Give this enemy a patrol → investigate noise → chase → melee
+behaviour tree." … 230 actions … Then it plays the game to check the enemy fights back.* The board's build goal:
+`BT_Bandit` from spec (patrol → investigate → chase → melee), perception, the bandit camp, PIE proof; end in PIE at
+`EnemyCamp`. Assets only — no C++ today (the controller, the two BT tasks, `BB_Bandit`, the navmesh and the camp props
+exist since Days 9–10). The proof: the tree is built by ONE `build_behavior_tree_from_spec` call from a JSON spec, the
+enemy is a real Blueprint (`BP_Bandit`, red Manny, its own controller `AIC_Bandit`, its own ability `GA_BanditStrike`),
+three of them live at the camp, and a typed smoke shows the blackboard going Patrol → Investigate (a reported noise) →
+Chase → Melee while the player's HP drops in −10 steps (the ability's effect, not the fallback sweep) and the player's
+own melee hurts the bandit back.
+
+**Session-start facts (verified 2026-09-24, read-only)**
+- The editor is still the Day 10 instance (pid 20872), PIE stopped, 43 ghost dirty packages, licence valid until
+  2026-10-15, Shovel 0.31.0 / 1698 actions; `toolset.list` shows both custom tools `persisted:true` (in memory since
+  their Day 10 registration — **not** a launch proof). The Claude-side MCP server is live (all namespaces loaded).
+- **User decision: restart the editor first** (`editor.restart {}`) so the auto-reload of `Content/Python/ShovelToolsets/`
+  is actually observed at launch; it also drops the 43 ghosts. Day 8 precedent: the editor relaunched itself, `/health`
+  answered with a new pid in ~31 s and the MCP server reconnected on its own (reload the tool schemas via ToolSearch).
+  If the live namespaces do not come back within ~3 min the user has to reconnect `shovel` in `/mcp` (Day 10 finding 5).
+- Foundation in place: `AChallengeAIController` (native perception: sight 2500 / lose 3000 / 70° / max age 5, hearing
+  2500 / max age 4, enemies + neutrals; writes `TargetActor`, `bCanSeePlayer`, `LastKnownLocation`, `NoiseLocation`,
+  `bHasNoise`; `LoseTargetDelay` 4 s; runs the pawn's `BehaviorTree`, else its own `BehaviorTree`; logs
+  `ChallengeAIController <name> possessed <pawn> (team 2), running <tree>` / ` sees ` / `lost sight` / `heard tag <tag>`);
+  `AChallengeEnemyCharacter` (`TeamId 2`, `BehaviorTree`, `MeleeRange 200` / `MeleeRadius 70` / `MeleeDamage 10`,
+  `PatrolPoints` (`EditInstanceOnly` TArray<AActor*>), `DoMeleeAttack` = `TryActivateAbilitiesByTag(Ability.Attack.Melee)`
+  else the plain sweep, `GetNextPatrolPoint` cycles the valid points, `AIControllerClass = ChallengeAIController`,
+  `AutoPossessAI PlacedInWorldOrSpawned`, mesh offset (0, 0, −96) yaw −90 in the ctor); `UBTTask_ChallengeNextPatrolPoint`
+  (Vector key, `PatrolIndexKey`, `WanderRadius 800` around home when no points); `UBTTask_ChallengeMeleeAttack` (Object
+  key, `bFaceTarget`); `UChallengeMeleeAbility` (`DamageEffect`, `Range 300`, `Radius 80`, `Damage 25`; parent of
+  `GA_MeleeAttack`); `GE_Damage_Bandit` (Instant, Health −10, `Effect.Damage`, unused so far); `BB_Bandit` (9 keys);
+  `BT_ProbePatrol` + runtime-only `BP_ProbeBandit` (SKM_Quinn_Simple, `MeleeRange 300`, data-only BP: the mesh is the
+  inherited `Mesh` component) = the working pattern; `MS_AttackWhoosh` is bound to hearing (loudness 1, range 2500).
+- Player: `SKM_Manny_Simple` + `ABP_Unarmed` (`/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed`), `GA_MeleeAttack`
+  (cost 10 stamina, `GE_Damage_Melee` −25), public `do_move` / `do_attack`; `FootstepMaxRange 1200`.
+- `M_Mannequin` exposes the vector parameter `Paint Tint`; `MI_Manny_01_New` (parent `M_Mannequin`, Manny textures,
+  tint 0.92 grey) is the right parent for `MI_Bandit_Red`.
+- Camp geometry (Day 10): props `Camp_*` in folder `Challenge/EnemyCamp`; fences on y 5600 with the gap x 5650–6350;
+  fire ring (6000, 6350); tent ramp (6000, 6950) spanning y ≈ 6800–7100; barrels (6650, 6700) / (6740, 6640); crates
+  around (5300–5400, 6650–6790); ground −23.4 at the centre, nav −18.2 / −16.3 / −16.3 on the patrol line y 6000
+  (x 5400 / 6000 / 6600); `PS_EnemyCamp` (6000, 2500, 153) yaw 90; the `Checkpoint_EnemyCamp` pillar at (6000, 3000)
+  (walkers aim at (6500, 3600), Day 10). Foliage is unloaded in the editor (WP) — pines only show in PIE.
+- Action schemas confirmed: `ai.set_ai_controller_bt {asset_path, bt_path, bb_path?}`, `set_pawn_ai_controller_class
+  {blueprint_path, controller_class}`, `configure_sight_sense {asset_path, radius, lose_radius, peripheral_angle,
+  affiliation{enemies,neutrals,friendlies}, max_age, …}` / `configure_hearing_sense {asset_path, range, affiliation,
+  max_age}` ("creates if absent" — the C++ ctor already made both configs → check for duplicates), `set_ai_team
+  {asset_path, team_id}`, `validate_perception_setup` / `validate_ai_controller` / `get_ai_controller` /
+  `get_perception_config {asset_path}`, `batch_validate_ai_assets {path_filter | asset_paths}`, `generate_bt_diagram
+  {asset_path, format:"mermaid"}`, `add_bt_service` / `add_bt_decorator {asset_path, node_id, *_class, properties}`,
+  `set_bt_node_property {asset_path, node_id, property_name, value}`, `runtime_report_noise {location, loudness,
+  instigator, tag}` (PIE), `runtime_get_all_bb_values {actor}`, `runtime_get_perceived_actors {actor, sense_filter}`,
+  `runtime_check_perception {observer_actor, target_actor}`, `get_ai_actors {class_filter}`; `material.
+  create_material_instance {asset_path, parent_material, vector_parameters{name:{R,G,B,A}}}`, `set_instance_parameter`;
+  `gas.build_ability_from_spec {save_path, spec{parent_class, instancing_policy, net_execution_policy, tags{…}}}`,
+  `grant_ability_to_pawn {pawn_bp_path, ability_class_path}` (Day 4: refused `StartupAbilities` — retry once, fall back);
+  `blueprint.create_blueprint {save_path, parent_class}`, `set_component_property {asset_path, component_name:"Mesh",
+  property_name, value}`, `set_anim_class {bp_path, component:"Mesh", anim_bp_path}`, `set_cdo_property`;
+  `mesh.spawn_actor {class_or_mesh:"TargetPoint", location, name, folder, properties}`, `place_blueprint_actor
+  {blueprint, location, rotation, label, folder, properties}`; `editor.set_actor_uproperties {actor_name, properties}`
+  (arrays of object refs — untested; Python fallback). BT node classes available: `BTDecorator_IsAtLocation`,
+  `BTDecorator_Blackboard`, `BTService_DefaultFocus`, `BTTask_RotateToFaceBBEntry`, `BTTask_MoveTo`, `BTTask_Wait`,
+  `BTTask_SetKeyValueName/Bool`, `BTTask_ChallengeMeleeAttack`, `BTTask_ChallengeNextPatrolPoint`.
+- Git: `Scripts/UE/__pycache__/asset_census.cpython-313.pyc` is staged (`A`) from the user's Day 10 commit prep — not
+  touched today (no `git add/commit`); worth a `git rm --cached` + a `__pycache__/` ignore line, the user's call.
+
+## Deliverables
+
+### A. Assets (`/Game/Challenge/…`)
+
+| Asset | How | Key values |
+|---|---|---|
+| `AI/MI_Bandit_Red` | `material.create_material_instance {parent_material:"/Game/Characters/Mannequins/Materials/Manny/MI_Manny_01_New", vector_parameters:{"Paint Tint":{R:0.55,G:0.07,B:0.05,A:1}}}` → `set_instance_parameter MetalPaintRoughness 0.35` (the on-camera tweak) → `get_instance_parameters` read-back | red Manny; if it renders white in the viewport → Python `MaterialEditingLibrary.update_material_instance` (Day 3 finding) |
+| `GAS/Abilities/GA_BanditStrike` | `gas.build_ability_from_spec {spec:{parent_class:"ChallengeMeleeAbility", instancing_policy:"InstancedPerActor", net_execution_policy:"LocalPredicted", tags:{AbilityTags:["Ability.Attack.Melee"], ActivationBlockedTags:["State.Dead"]}}}` → `blueprint.set_cdo_property DamageEffect "/Game/Challenge/GAS/Effects/GE_Damage_Bandit.GE_Damage_Bandit_C"`, `Range 250` → save → `gas.get_ability_info` | no cost effect (bandits do not spend stamina); Range 250 / Radius 80 covers the MoveTo stop distance (≤ 190 centre-to-centre) with margin at 3 fps |
+| `AI/BP_Bandit` | `blueprint.create_blueprint {parent_class:"ChallengeEnemyCharacter"}` → `set_component_property Mesh SkeletalMeshAsset "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"` → `set_anim_class {component:"Mesh", anim_bp_path:".../ABP_Unarmed"}` → `set_component_property Mesh OverrideMaterials "(/Game/Challenge/AI/MI_Bandit_Red.MI_Bandit_Red)"` → `gas.grant_ability_to_pawn` (fallback `set_component_property AbilitySystemComponent StartupAbilities "(\"/Game/Challenge/GAS/Abilities/GA_BanditStrike.GA_BanditStrike_C\")"`) → CDO `BehaviorTree BT_Bandit`, `MeleeDamage 5`, `MeleeRange 250`, `AttackSound MS_AttackWhoosh` → `compile_blueprint` → save → `get_cdo_properties` read-back | `MeleeDamage 5` is deliberate: a −10 hit in PIE proves the ability path (`GE_Damage_Bandit`), a −5 hit would expose the fallback sweep |
+| `AI/BT_Bandit` | spec written to `Saved/Generated/day11_bt_bandit_spec.json` first → non-strict dry build to `/Game/Tests/Monolith/BT_Bandit_Dry` (property-name warnings, Day 9 pattern) → fix → `ai.build_behavior_tree_from_spec {save_path:"/Game/Challenge/AI/BT_Bandit", strict_mode:true}` → `get_bt_graph` → 4× `set_bt_node_property {property_name:"Value", value:"(DefaultValue=<State>)"}` (Day 9 finding 2) → `validate_behavior_tree`, `lint_behavior_tree`, `auto_arrange_bt`, `export_bt_spec` → `day11_bt_bandit_export.json`, `generate_bt_diagram` ascii + mermaid → `project.cleanup_generated_assets {paths:[dry]}` | tree below |
+| `AI/AIC_Bandit` | `blueprint.create_blueprint {parent_class:"ChallengeAIController"}` → `ai.set_ai_controller_bt {bt_path:BT_Bandit, bb_path:BB_Bandit}` (read back `get_cdo_properties`; if the C++ `BehaviorTree` is untouched → `set_cdo_property BehaviorTree`) → `get_perception_config` (baseline from the C++ ctor) → `configure_sight_sense {radius:2500, lose_radius:3000, peripheral_angle:70, affiliation:{enemies:true, neutrals:true, friendlies:false}, max_age:5}` + `configure_hearing_sense {range:2500, affiliation, max_age:4}` → `get_perception_config` again (a duplicate config → `remove_sense` the extra, finding) → `set_ai_team 2` → `validate_perception_setup`, `validate_ai_controller` → `ai.set_pawn_ai_controller_class {blueprint_path:BP_Bandit, controller_class:"/Game/Challenge/AI/AIC_Bandit"}` → `BP_Bandit` read-back `AIControllerClass = AIC_Bandit_C` | the same numbers as the C++ defaults — the calls are the "230 actions" proof, not a behaviour change |
+
+**`BT_Bandit` spec** (vocabulary from `day9_bt_probe_spec.json`: `type` / `name` / `properties` / `decorators:[{class,
+properties}]` / `services:[{class, properties}]` / `blackboard_path`; key selectors as plain strings; numbers and bools
+import, Name values do not):
+```
+Selector "Bandit root"  (blackboard_path /Game/Challenge/AI/BB_Bandit)
+├─ Sequence "Melee"       decorators: BTDecorator_Blackboard {TargetActor, Set, FlowAbortMode Both, NotifyObserver OnValueChange}
+│                                     BTDecorator_IsAtLocation {BlackboardKey TargetActor, AcceptableRadius 200}   (no abort mode — the class allows none)
+│                         services:   BTService_DefaultFocus {BlackboardKey TargetActor}
+│   SetKeyValueName State=Melee → BTTask_RotateToFaceBBEntry {TargetActor, Precision 10} → BTTask_ChallengeMeleeAttack {TargetActor, bFaceTarget} → Wait 1.2
+├─ Sequence "Chase"       decorators: BTDecorator_Blackboard {TargetActor, Set, Both}      services: DefaultFocus {TargetActor}
+│   State=Chase → BTTask_MoveTo {TargetActor, AcceptableRadius 120, bTrackMovingGoal, bObserveBlackboardValue}
+├─ Sequence "Investigate" decorators: BTDecorator_Blackboard {bHasNoise, Set, Both}
+│   State=Investigate → MoveTo {NoiseLocation, 100} → Wait 2 → SetKeyValueBool {bHasNoise, false}
+└─ Sequence "Patrol"
+    State=Patrol → BTTask_ChallengeNextPatrolPoint {PatrolLocation, PatrolIndexKey PatrolIndex, WanderRadius 800} → MoveTo {PatrolLocation, 80} → Wait 1.5 ± 0.5
+```
+Flow: Chase's MoveTo ends when within 120 (+ agent radii) → the sequence succeeds → the root re-evaluates → Melee's
+`IsAtLocation` (200 + radii) is true → Melee loops (attack every ~1.5 s) until the target steps out (→ Chase) or is
+cleared after `LoseTargetDelay` (→ Investigate / Patrol). Fallback if `IsAtLocation` never turns true with an Actor key:
+fold Melee into the Chase sequence (the Day 9 probe shape) — `State` still goes Chase → Melee.
+
+### B. Level (folder `Challenge/EnemyCamp`, everything `bIsSpatiallyLoaded:false`)
+- Ground: `challenge_snap_to_ground {point:[x, y], mode:"both"}` ×7 for the spots below → `ground_z` / `nav_z` (the
+  Day 10 tool on camera; recorded in `day11_camp.json`).
+- TargetPoints via `mesh.spawn_actor {class_or_mesh:"TargetPoint"}` at `nav_z`: `TP_Patrol_W` (5400, 6000), `TP_Patrol_E`
+  (6600, 6000), `TP_Tent` (6000, 6700), `TP_Barrels` (6650, 6450).
+- Bandits via `mesh.place_blueprint_actor` at `ground_z + 97` (capsule half-height 96): `Bandit_1` (5400, 6000) yaw 0
+  → `PatrolPoints [TP_Patrol_W, TP_Patrol_E]` (the patrol line); `Bandit_2` (6000, 6700) yaw −90 → `[TP_Tent]` (a guard —
+  one point = stand there, the tree idles on MoveTo-already-there + Wait); `Bandit_3` (6650, 6450) yaw −90 →
+  `[TP_Barrels]`. `PatrolPoints` written with `editor.set_actor_uproperties {properties:{PatrolPoints:[<full object
+  paths>]}}` (finding either way), fallback Python `actor.set_editor_property('patrol_points', [tp…])`; read back by
+  Python. Editor capture `day11_01_camp_editor.png` (camera (6000, 4700, 900), rotation (−25, 90, 0) — three red bandits
+  among the props).
+- Pines: checked in the first PIE (Day 10 ToDo 7); a pine intersecting a bandit spot or the patrol line → load the
+  foliage actor by GUID + `HISM.remove_instance` (Day 8 pattern) — only if it does.
+- `list_dirty_packages` → `save_packages` (7 external actor packages + the BP/AI assets if still dirty).
+- Why only Bandit_1 fights in the smoke: the probe noise at (5800, 4200) with `max_range 2000` reaches Bandit_1 anywhere
+  on the patrol line (≤ 1970 cm) but not the guards (2508 / 2405 cm); the player at (6481, 3559) after the walk is
+  ≥ 2900 cm from both guards (sight 2500, whoosh 2500, footsteps 1200) — the guards hold the camp, one bandit chases.
+  Three bandits at once would kill Manny (3 × −10 per 1.5 s) before the 16 s smoke ends.
+
+### C. Verification runs
+- **Regressions** on the fresh instance (before the bandits exist): Day 9 `day9_smoke.json` (14 rows; the AI controller +
+  probe bandit; 13/14 + `noise_heard` warn expected; `determinism.dt` recorded) and Day 10 B `day10_smoke_enemycamp.json`
+  (6 rows; props seated, patrol line projects). Reports → `day9_regression_report_<id>.json`,
+  `day10_regression_report_<id>.json` via `Saved/Generated/summarize_smoke.py`.
+- **Live check** (plain PIE, `challenge.StartTag EnemyCamp`; the on-camera "then it plays the game" beat): `ai.get_ai_actors`
+  (3 bandits, controllers `AIC_Bandit_C_*`), `search_logs "running BT_Bandit"`, `runtime_get_all_bb_values Bandit_1`
+  (State Patrol, PatrolIndex cycling), `runtime_get_bt_state`, `ai.runtime_report_noise {location:{x:5800,y:4200,z:0},
+  loudness:1, instigator:<player pawn>, tag:"Probe"}` → `runtime_get_all_bb_values` (bHasNoise true, State Investigate,
+  log `heard tag Probe`) → `runtime_get_perceived_actors {sense_filter:"Hearing"}` → the pawn walks north (Python
+  `do_move` walker, Day 10 script) → `runtime_check_perception {observer:"Bandit_1", target: player}` (Sight) →
+  `runtime_get_all_bb_values` (Chase, then Melee) → HUD HP −10 steps → `capture_viewport {include_hud:true}` at native
+  size: `day11_02_pie_investigate.png` (Bandit_1 walking toward the noise) and `day11_03_pie_melee.png` (adjacent, HP < 100)
+  → Python `do_attack()` ×2 → `gas.get_attribute_value` / BB dump shows the bandit's Health < 100 → `stop_pie`.
+  Everything → `day11_live_check.json` (timestamps of possess / heard / sees / Chase / Melee / first hit).
+- **Smoke** `day11_smoke.json` (marker `CHALLENGE_DAY11`, 16 s, `settle_timeout 20`, `strict_specs`, `stages.pre_pie.console
+  ["challenge.StartTag EnemyCamp"]`, save slot kept):
+  - `sample_spec`: BB on `actor:Bandit_1` → `state` (`State`), `sees` (`bCanSeePlayer`), `noise` (`bHasNoise`), `target`
+    (`TargetActor`, required:false); `bandit_vel` property `CharacterMovement.Velocity`; `bandit_hp` gas
+    `ChallengeAttributeSet.Health`; `state2` BB `actor:Bandit_2` `State`; `player_hp` gas / `vel` / `pos`
+    (`RootComponent.RelativeLocation`) on `player_pawn`; `respawns` `game_mode.RespawnCount`.
+  - probes: 1.0 s noise (`unreal.AISense_Hearing.report_noise_event(w, Vector(5800, 4200, 0), 1.0, player, 2000.0,
+    'Probe')`, fallback `player.make_noise(1.0, player, loc, 2000.0, 'Probe')` — the step-1 probe settles which exists);
+    1.5 s walker to (6500, 3600) for 3.5 s (the Day 10 script, no `.py` token); 9.5 s duel (every 1.6 s: a 0.35 s
+    `do_move` nudge toward Bandit_1 so the pawn faces it, then `do_attack()`; 4 swings; prints `CHALLENGE_DUEL swing n
+    dist=…`); 15.5 s AI state line `CHALLENGE_AI sees=… target=… noise=… state=… state2=… state3=… dist=… bandit_hp=… hp=…
+    controller=…` (Day 9 probe extended to all three bandits).
+  - `log_patterns`: must_present [`running BT_Bandit`, `heard tag Probe`, `CHALLENGE_AI sees=`, `melee sweep: 1 victim`];
+    must_absent [`Respawned`]; observe_only [` sees BP_ChallengeCharacter`, `lost sight`, `CHALLENGE_DUEL`, `AIC_Bandit`].
+  - `expect`: `patrol_first` state becomes_within Patrol 4 s · `noise_heard` noise becomes_true_within 3 s ·
+    `investigate_within_4s` state becomes_within Investigate 4 s · `bandit_moved` bandit_vel.len gt 50 ever ·
+    `player_walked` vel.len gt 50 ever · `sees_within_10s` sees becomes_true_within 10 s · `chase_within_11s` state
+    becomes_within Chase 11 s · `target_is_player` target contains "ChallengeCharacter" ever (warn) · `melee_within_14s`
+    state becomes_within Melee 14 s · `player_hit` player_hp lt 100 ever · `hit_is_ability` player_hp neq 95 always (a
+    −5 fallback hit would show 95) · `player_alive` player_hp gte 30 always · `bandit_hit` bandit_hp lt 100 ever (warn —
+    depends on the duel facing) · `guard_holds` state2 neq Chase always + `guard_final` state2 eq Patrol final (warn) ·
+    `no_respawn` respawns eq 0 always · `clean_log` no_error. The `before` op refuses value events (Day 9 finding 3) →
+    the sees → Chase gap ("aggro inside 2 s") is read from the two `first_true_t` values and recorded.
+  - Timeline sanity: noise at 1.0 → Investigate ≈ 1.1; Bandit_1 (300 cm/s) reaches sight range of the walking player at
+    ≈ 4–6 s (cone 70°, the player ahead-right of its path) → Chase → adjacent at ≈ 8–9 s → Melee hits at ≈ 9.3 / 10.9 /
+    12.5 / 14.1 / 15.7 → HP ≈ 50 at the end; the duel's 4 × −25 can kill Bandit_1 (100 HP) by ≈ 14.8 s.
+- Screenshots (`Saved/Screenshots/Challenge/`): `day11_01_camp_editor.png`, `day11_02_pie_investigate.png`,
+  `day11_03_pie_melee.png`, `day11_04_pie_enemycamp.png` (end protocol: PIE at `EnemyCamp`, HUD, yaw 90, native size).
+
+### D. Files (`Saved/Generated/` unless noted)
+`day9_regression_report_<id>.json`, `day10_regression_report_<id>.json`, `day11_launch_proof.json` (`toolset.list` +
+`shovel_discover toolset` + the launch log lines after the restart, pid before / after), `day11_python_probe.json`
+(step 1), `day11_bt_bandit_spec.json`, `day11_bt_bandit_dry.json` (the non-strict warnings), `day11_bt_bandit_export.json`
+(+ node ids, ascii + mermaid), `day11_assets.json` (every asset call + read-back: MI parameters, `get_ability_info`,
+`BP_Bandit` CDO subset, `get_ai_controller`, `get_perception_config` before / after, validators), `day11_camp.json`
+(point queries, TargetPoints, bandits, `PatrolPoints` read-back, foliage check, saves), `day11_live_check.json`,
+`day11_smoke.json`, `day11_probe_noise.py`, `day11_probe_walk.py`, `day11_probe_duel.py`, `day11_probe_ai_state.py`,
+`day11_smoke_report_<id>.json` (×N runs).
+
+### E. Docs / memory
+- `Docs/challenge-game-pass.md`: board row 11 ✅ + date; geography row "Bandit camp AI (11)" (TargetPoints, the three
+  bandits, who hears / sees what from where); Day 11 brief "Done" pointer; **Since Day 11** notes — Day 12 (bandits are
+  hostile to `NPC_Ranger`? no: team-less non-pawns are not stimuli sources; the camp is 9 km from the campfire), Day 13
+  (add `day11_smoke.json` to the suite; `batch_validate_ai_assets` result; the Day 10 smoke B walker ends 24 m from
+  `TP_Patrol_E` — Bandit_1 may aggro it, make `player_unhurt` a warn row or shorten the walk; polish: a dead bandit stays
+  upright and its tree keeps running (no death anim / ragdoll / `State.Dead` decorator) — `OnDeath` override in
+  `BP_Bandit` or a C++ `StopBehavior` on death), Day 14 (the chase shot: `Bandit_1` + `Cam_Chase`; `runtime_report_noise`
+  pulls it out of the camp on cue); protocol paragraph "**Game AI** (Day 11)" (how a bandit is wired: pawn tree wins,
+  `PatrolPoints` per instance, hearing test via `runtime_report_noise`, the −10 vs −5 proof); Day 11 log (deliverables,
+  how it went, actions per namespace, the launch-proof table, the BT mermaid diagram, the live-check timeline table, the
+  regression + smoke tables with `first_true_t`, clip notes, carry-over findings); claim-ledger row 11 ("230 game-AI
+  actions, enemy fights back"); registry rows (assets, level actors with their WP package GUIDs, spec + smoke files,
+  screenshots).
+- `Docs/challenge-game-pass-plan.md`: Day 11 brief pointer; append this section as "# Day 11 execution plan" + Outcome.
+- Memory: `challenge-game-pass-sessions.md` (Day 11 done; next Day 12 = Blender concept render, rigged NPC, TTS voice,
+  synthesized SFX + music, PIE at `Campfire`; needs Blender open with the MCP addon), `shovel-environment-quirks.md`
+  (Day 11 findings bullet), `MEMORY.md` hooks.
+
+## Steps (in order)
+
+**0. Restart + start protocol** — `editor.restart {}` → poll `shovel_status` until a new pid answers (≤ 3 min; Day 8:
+31 s) → ToolSearch reload of the live tools → **`toolset.list`** (2 tools `persisted:true` with NO register call this
+session = the launch proof) + `shovel_discover {namespace:"toolset"}` + `editor.search_logs "ShovelToolsets"` →
+`day11_launch_proof.json` → `list_dirty_packages` (expect 0 — the ghosts are gone) → `challenge_gamepass_set_status
+{day:11, status:"InProgress"}` → wait for `=== Material stats ===` if a shader batch runs → Day 9 regression → Day 10 B
+regression → `summarize_smoke.py` ×2 (`determinism.dt` noted). Live namespaces missing after 3 min → ask the user to
+reconnect `shovel` in `/mcp` (the only blocking step).
+
+**1. Passthrough probe** (`python.execute_script`, → `day11_python_probe.json`): `unreal.AISense_Hearing.report_noise_event`
+signature (`help`), `AActor.make_noise`, `unreal.TargetPoint`, `unreal.BTDecorator_IsAtLocation` / `BTService_DefaultFocus`
+/ `BTTask_RotateToFaceBBEntry` property names (`get_editor_property` on their CDOs / `dir()`), an actor-array write on
+a throwaway (`Checkpoint_EnemyCamp` label lookup only, no write), the `Manny` capsule half-height from
+`BP_ChallengeCharacter`'s CDO (`CapsuleComponent.CapsuleHalfHeight`).
+
+**2. Assets A** — `MI_Bandit_Red` → `GA_BanditStrike` → `BP_Bandit` shell (mesh, anim, material, ability grant; the
+`BehaviorTree` CDO write comes after step 3) → saves → `day11_assets.json`.
+
+**3. `BT_Bandit` from spec** — Write `day11_bt_bandit_spec.json` → dry build (non-strict, `/Game/Tests/Monolith/BT_Bandit_Dry`)
+→ fix property names → strict build → `get_bt_graph` → the 4 `State` values → validate / lint / arrange / export /
+diagram → cleanup the dry asset → `BP_Bandit` CDO `BehaviorTree` → compile + save.
+
+**4. `AIC_Bandit`** — create → `set_ai_controller_bt` → perception baseline → `configure_sight_sense` /
+`configure_hearing_sense` → compare → `set_ai_team 2` → validators → `set_pawn_ai_controller_class` → read-backs → save
+→ `ai.batch_validate_ai_assets {path_filter:"/Game/Challenge/AI"}`.
+
+**5. Camp** — 7 point queries → 4 TargetPoints → 3 bandits → `PatrolPoints` → read-back → `day11_01` → saves →
+`day11_camp.json`.
+
+**6. Live check** (§C) → `day11_02`, `day11_03`, `day11_live_check.json` → `stop_pie`; pines handled if they intrude.
+
+**7. Smoke** — Write the four probe scripts + `day11_smoke.json` (scratchpad generator, no `.py` token inside the inline
+python) → `run_pie_smoke` → `poll_pie_smoke` → `summarize_smoke.py` → `ok:true` (re-tune radii / timings and re-run on a
+failure; every run's report is kept).
+
+**8. End protocol** — `list_dirty_packages` → `save_packages` → `validate_map` (`pie_ready`, `nav_built`) →
+`list_errored_blueprints` → `challenge_gamepass_set_status {day:11, status:"Done"}` (+ `get_data_table_rows` read-back,
+PIE stopped) → `challenge.StartTag EnemyCamp` → `start_pie` → `set_control_rotation` yaw 90 → ~3 s → `capture_viewport
+{include_hud:true}` native → `day11_04`; PIE stays running for the on-camera fight.
+
+**9. Docs + memory (§E)**; append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Verification (what "done" means)
+- After the restart `toolset.list` shows both tools `persisted:true` without any `register` this session and the launch
+  log names the folder; 0 dirty packages at the start; both regressions ok (Day 9 13/14 + warn, Day 10 B 6/6).
+- Assets: `MI_Bandit_Red` parameters read back red; `GA_BanditStrike` parent `ChallengeMeleeAbility`, tag
+  `Ability.Attack.Melee`, `DamageEffect GE_Damage_Bandit_C`, no cost; `BP_Bandit` CDO shows `AIControllerClass AIC_Bandit_C`,
+  `BehaviorTree BT_Bandit`, `MeleeDamage 5`, `Mesh` = Manny + `ABP_Unarmed_C` + the red instance, ASC `StartupAbilities`
+  = `[GA_BanditStrike_C]`; `BT_Bandit` `validate_behavior_tree` 0 issues, lint ≥ 90, 4 `State` names read back,
+  `IsAtLocation` + `DefaultFocus` present in the export; `AIC_Bandit` `get_ai_controller` shows the tree + blackboard,
+  `validate_perception_setup` / `validate_ai_controller` pass, exactly one sight + one hearing config;
+  `batch_validate_ai_assets` clean.
+- Level: 4 TargetPoints + 3 bandits saved, `PatrolPoints` read back by label, `day11_01` shows three red bandits.
+- Live check: 3 `AIC_Bandit_C` possessions logged with `running BT_Bandit`; `runtime_report_noise` → `bHasNoise` true /
+  `State Investigate` / `heard tag Probe`; sight → Chase → Melee; the HUD drops in −10 steps; the bandit's Health drops
+  after `do_attack()`; the guards stay Patrol.
+- Smoke `ok:true` with the rows above; `first_true_t` for `noise`, `sees`, Chase, Melee and the first hit recorded.
+- `validate_map` clean; no errored Blueprints; PIE running at `EnemyCamp` with the HUD; `DT_GamePass` Day11 = Done and
+  `ChallengeSlot.sav` `DayStatus[10]` = 2.
+
+## Risks / fallbacks
+- **Restart drops the MCP server** → the user reconnects in `/mcp`; nothing else in the day needs a restart.
+- **`set_ai_controller_bt` writes an unknown property** → `set_cdo_property BehaviorTree`; **`configure_*_sense` appends a
+  second config** → `remove_sense` / keep the C++ one, finding recorded; **`grant_ability_to_pawn` still refuses
+  `StartupAbilities`** → `set_component_property` (Day 4 path).
+- **Spec vocabulary**: `services` unsupported → `add_bt_service`; `IsAtLocation.AcceptableRadius` / `RotateToFaceBBEntry.
+  Precision` refused → `set_bt_node_property` by node id; Name values → the Day 9 fix; the strict build "skips" silently
+  → the export is the source of truth, every node checked.
+- **`IsAtLocation` never true** (Actor-key semantics) → Melee folded into the Chase sequence (Day 9 shape).
+- **`PatrolPoints` via reflection** → Python `set_editor_property('patrol_points', […])`.
+- **No Python noise API** → `AActor.make_noise` (the Boulder's path); last resort the walker goes within the 1200 cm
+  footstep range before sight (walk to (6300, 4300): 1700 from the line — no, sight would win; then the hearing row
+  becomes a warn and the live check's `runtime_report_noise` is the hearing proof).
+- **Manny dies in the smoke** (a guard joins) → move the guards 3 m north / longer Melee `Wait`; `player_alive` at 30.
+- **Pines in the camp in PIE** → remove by GUID (Day 8); **333 ms frames** → the Day 9 checklist, the radii already
+  survive 3 fps.
+- **Scope**: no C++ (no death anim / ragdoll — Day 13 note), no `NPC_Ranger` (Day 12), no `git add/commit`, `.md` only
+  under `Docs/`, `BP_ProbeBandit` / `BT_ProbePatrol` stay (the Day 9 regression uses them).
+
+**Outcome (2026-09-24)** — every step ran; deviations: (1) the `editor.restart` race — the relaunched editor got the
+restart's delayed `QUIT_EDITOR` 33 s after boot and exited cleanly; relaunched detached (pid 21908), the MCP server
+reconnected on its own ~80 s later; the launch proof is in `day11_launch_proof.json` (`Toolset: loaded 2 persisted
+tool(s)` at frame 1, `toolset.list` 2 persisted, 0 register calls). (2) `configure_sight_sense` / `configure_hearing_sense`
+were NOT called on `AIC_Bandit`: the perception validators cannot see the C++-created component and the configure calls
+would add a second one; the actions were demonstrated on a throwaway `AIC_PerceptionProbe` instead (2 senses, valid,
+deleted). (3) `set_ai_controller_bt` did not write the C++ `BehaviorTree` → `set_cdo_property`. (4) `grant_ability_to_pawn`
+worked (no fallback needed). (5) The tent guard stands at (6000, 6600), not (6000, 6700) (the ramp's footprint). (6)
+`PatrolPoints` were written by Python; `set_actor_uproperties` works only with full object paths. (7) Live check take 1
+used `ai.runtime_report_noise` (no `max_range`) so all three bandits came and killed Manny (respawn at Ford, friendly
+fire recorded); take 2 with the Python noise gave the single-bandit screenshots. (8) Smoke run 1 failed only on the
+pre-marker `running BT_Bandit` line; run 2 `pie_smoke_5_142143` ok 17/17. (9) Day 9 regression needed two runs (wander
+luck). No pines intruded. PIE left at `EnemyCamp`, `DT_GamePass` Day11 = Done through the tool, `DayStatus[10]` = 2.
