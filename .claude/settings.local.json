@@ -6,7 +6,8 @@
       "mcp__shovel__shovel_status",
       "mcp__blender__get_addon_status",
       "mcp__blender__get_hyper3d_status",
-      "mcp__shovel__shovel_discover"
+      "mcp__shovel__shovel_discover",
+      "mcp__shovel__blueprint_query"
     ]
   },
   "enableAllProjectMcpServers": true,

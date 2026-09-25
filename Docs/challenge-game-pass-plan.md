@@ -362,6 +362,7 @@ Honesty note for the copy: concept art is a real Blender render, the character i
 **B. Rigged character** (pick the first available tier): (1) `generate_hyper3d_model_via_text` → `poll_rodin_job_status` → `import_generated_asset`; (2) `search_polypizza_models {animated:true}` / Sketchfab (`import.from_sketchfab` lands as SkeletalMesh + anims if the user sets the free token); (3) a `.vrm` through VRM4U. Auto-rig unrigged tiers in Blender: bounding-box 15-bone humanoid armature, `parent_set(type='ARMATURE_AUTO')`, bake a 24-frame procedural walk, `export_scene.fbx` → `mesh.import_mesh {import_as_skeletal:true, import_animations:true}` → `/Game/Challenge/Generated/Characters/SK_Ranger`. Retarget only if needed (`create_ik_rig` ×2, `create_ik_retargeter {auto_map:"fuzzy"}`, `batch_retarget_animations`). Place `NPC_Ranger` (`SkeletalMeshActor`, AnimationSingleNode looping) at (−3000, −2700). (`animation.rig_static_mesh` is a single-bone rigid rig — not usable for a walker.)
 **C. SFX / voice / music**: `Scripts/tts_line.ps1` (`System.Speech`, voice David → `vo_campfire.wav`); `Scripts/synth_audio.py` (stdlib `wave`: whoosh 0.6 s, hit 0.3 s, chime 0.4 s, 24 s looping valley theme); import small files via `ui.import_sound_from_bytes {bytes_b64, format_hint:"wav"}`, the theme via python `unreal.AssetImportTask`; wrap with `audio.create_oneshot_sfx`, `create_looping_ambient_metasound`, attenuation. Use them the same day: `AmbientSound` `Music_Campfire` at the campfire (attenuated = fades in as you approach), trigger volume + voice line at the campfire, whoosh on `GCN_Attack_Impact`.
 **End**: PIE at `Campfire`: music fades in, NPC walks in place, voice line fires, concept board visible. **Record**: asset paths + provenance (tier used).
+**Done 2026-09-25** — see the Day 12 execution plan + Outcome at the end of this file and the Day 12 log in `challenge-game-pass.md` (keyless tier; the `blender` namespace replaced the separate Blender MCP server).
 
 ### Day 13 — Thu 09-17 — polish, validation, packaged build
 `editor.validate_map`, `list_errored_blueprints`, `gas.validate_gas_setup`, `input.validate_input_mappings`, `ai.batch_validate_ai_assets`, `source.audit_module_dep_reality {module_name:"Challenge"}`, `pipeline.release_readiness`, re-run the Day 3/4/7/8/11 smoke sessions as a regression suite, `DefaultGame.ini +MapsToCook`, `mcp__shovel__build_package {configuration:"Development"}` → `build_status`, launch `Saved/StagedBuilds/Windows/Challenge.exe` via `Start-Process`. Update DT_GamePass statuses to match the board.
@@ -2762,3 +2763,321 @@ used `ai.runtime_report_noise` (no `max_range`) so all three bandits came and ki
 fire recorded); take 2 with the Python noise gave the single-bandit screenshots. (8) Smoke run 1 failed only on the
 pre-marker `running BT_Bandit` line; run 2 `pie_smoke_5_142143` ok 17/17. (9) Day 9 regression needed two runs (wander
 luck). No pines intruded. PIE left at `EnemyCamp`, `DT_GamePass` Day11 = Done through the tool, `DayStatus[10]` = 2.
+
+# Day 12 execution plan (session 2026-09-25, after Day 11)
+
+## Context
+
+Day 12 is the calendar's **Wed 09-16 — asset generation · the "whole team" post**: *"Generated concept art, an
+auto-rigged 3D character, SFX, a voice line and a music track — imported straight into the content browser as project
+assets, not files in a downloads folder."* Media: a montage — concept → rigged character walking → generated SFX firing
+in engine. The board's build goal: Blender concept render, rigged NPC, TTS voice line, synthesized SFX + music — imported
+and **used**; end in PIE at `Campfire`. The copy must say what really happened (no image model, no asset namespace, no
+provider keys): the concept art is a real Blender render of the Day 1 heightmap, the character is Blender-built and
+Rigify-auto-rigged with a scripted 24-frame walk, the SFX / theme are stdlib-synthesized WAVs, the voice line is Windows
+TTS. Everything is imported as project assets and each one is used in the level the same day.
+
+**What changed since the master plan was written**
+- Shovel 0.31.0 (dev build) now ships the **`blender` namespace** (`MonolithBlender`, 55 actions, log: `Shovel — Blender
+  module loaded (55 actions)`): a bridge (`Resources/Blender/shovel_bridge.py`) runs INSIDE Blender, no host uv/addon;
+  two sessions — a headless **worker** (`auto_rig`, `run_script`, `analyze_mesh`, `render_preview`, `cleanup_mesh`, …;
+  async jobs → `shovel_get_async_job`, outputs under `Saved/Shovel/Blender/jobs/`) and an interactive **GUI** session
+  (`launch`, `execute_blender_code`, `get_scene_info`, `get_viewport_screenshot`, `export_scene`, Poly Haven /
+  Sketchfab / Poly Pizza / Hyper3D parity actions, `pull_from_blender`). The user removed the separate `blender` MCP
+  server from `.mcp.json` (`.mcp-old.json` keeps it). Skill: `.claude/skills/unreal-blender/SKILL.md`.
+- Blender 5.2 is installed at `C:\Program Files\Blender Foundation\Blender 5.2` (OS probe finds it; nothing runs yet).
+- No provider keys anywhere (`Config/`, `Saved/Config/` have no Shovel/Rodin/Sketchfab/PolyPizza entries) → **user
+  decision: the keyless tier** — a Blender-built ranger, `blender.auto_rig`, a scripted walk. Poly Haven needs no key.
+- Local TTS works: Windows PowerShell 5.1 `System.Speech` lists Microsoft David / Zira / Hedda Desktop (pwsh 7 loads the
+  assembly too). No ffmpeg on PATH (Day 14 concern only).
+- `Scripts/gen_ambient_waves.py` (Day 9, stdlib `wave`) is the synthesis pattern to reuse (`write_wav`, `normalize`,
+  `crossfade_loop`, `RATE 22050`). Day 9 import findings: ≤ ~20 kB waves via `ui.import_sound_from_bytes`, bigger ones
+  via Python `unreal.AssetImportTask`; MetaSound templates `audio.create_oneshot_sfx` / `create_looping_ambient_metasound`
+  (pitch LFO — pass a flat `pitch:[1.0, 1.0]` for music), `apply_audio_template` (class / attenuation / submix),
+  `Ambient_River` = `mesh.spawn_actor {class_or_mesh:"AmbientSound", properties:{"AudioComponent.Sound": …}}`.
+- The Blueprint spec vocabulary (Day 3 `bp_campfire_spec.json`, Day 7 `day7_bp_boulder_spec.json`, the blueprints skill)
+  covers everything the NPC needs: `type:"event"` native overrides (`ActorBeginOverlap`, `BeginPlay`), `CustomEvent`,
+  `AddDelegate {delegate_property_name}` ("Bind Event to" a `BlueprintAssignable`), `DynamicCast`, `Branch`,
+  `CallFunction {function_name, target_class}` (`K2_SetTimer`, `PrintString`, `ApplyHealth` proven), `VariableGet/Set`,
+  variables `object:<Class>` / `bool` / `float`, `pin_defaults`, `auto_compile`.
+- `AChallengeInteractableActor` (C++): `Mesh` root + 250 cm `InteractionSphere` (overlaps pawns), `Prompt`, and the
+  `OnInteracted(InstigatorActor)` dispatcher fired after `Interact` ("Blueprints bind here instead of overriding") — the
+  campfire's copy has been unbound since Day 3; the player's `do_interact()` is public (Day 6 probe).
+- `GCN_Attack_Impact` (Day 4): a `GameplayCueNotify_Static` Blueprint whose `OnExecute` override prints
+  "GCN_Attack_Impact: hit" — the hit SFX goes into that graph (`blueprint.add_node` + `connect_pins`).
+- The Day 6 sign is `SM_Cube` scale (0.1, 1.6, 1.0) — the concept board reuses the mesh idea (a thin cube with an unlit
+  texture material).
+- `Saved/Generated/valley_2017_preview.png` (2017², 8-bit grey) is the Day 1 heightmap — the concept scene displaces a
+  plane with it, so the render is literally the game's valley.
+
+**Session-start facts (verified 2026-09-25 18:39 local, read-only)**
+- The user launched a fresh editor at 18:36 local (log stamps are UTC 16:36): pid 19916, `/health` ok, 1753 tools /
+  35 namespaces, licence valid (expires 2026-10-15), `Toolset: loaded 2 persisted tool(s)` at frame 1 (a second launch
+  proof — record it: `toolset.list` already answered 2 persisted tools with no register call), no PIE yet, `L_Valley`
+  loaded, 0 dirty packages, no `LogShaderCompilers` lines at all (warm DDC — the regressions confirm overlaps fire).
+  The Claude-side proxy sat in editor-down mode for > 3 min after the launch (Day 10 finding 5 again) until the user
+  reconnected `shovel` in `/mcp` — it is **online now**, every namespace loaded.
+- `blender.status`: `found:true`, `C:/Program Files/Blender Foundation/Blender 5.2/blender.exe` 5.2.1 LTS
+  (`source:"detected"`), `sessions:[]`, work dir `Saved/Shovel/Blender`, bridge dir in the plugin; nothing to download.
+- `GCN_Attack_Impact`: parent `GameplayCueNotify_Static`, graphs `EventGraph` + `OnExecute`; `OnExecute` =
+  `K2Node_FunctionEntry_0.then → K2Node_CallFunction_0 (PrintString "GCN_Attack_Impact: hit").then →
+  K2Node_FunctionResult_0.execute` (the parent call feeds the return value) — the hit SFX slots in after the print.
+- Ground at the campfire pad (`challenge_snap_to_ground {point}`): −0.01 at (−2700, −2650), (−3350, −2650) and
+  (−2750, −2700); navmesh 0 — the pad is flat, no seating surprises.
+- Git: `Scripts/UE/__pycache__/asset_census.cpython-313.pyc` is still staged by the user — untouched (no `git add/commit`).
+
+**Schemas verified live (use these spellings)**
+- `blender.launch {open?, factory_startup}`; `execute_blender_code {code, auto_launch, timeout_s}` (main thread;
+  `outputs` dict returns values); `export_scene {filepath, format glb|fbx, object_names, selection_only, apply_modifiers}`;
+  `analyze_mesh {input}` (sync); `auto_rig {input, rig_type, format, output, name, origin, move_to_origin, destination?,
+  destination_name?, then_import?, timeout_s}` (async job); `run_script {code, inputs, input, clear_scene, timeout_s}`
+  (globals `bpy, inputs, output_dir, outputs, progress`; async); `render_preview {input, views, resolution, engine,
+  samples, background, elevation, start_angle}` (async); `search_polyhaven_assets {query, asset_type, category, limit}`;
+  `download_polyhaven_asset {asset_id, asset_type, resolution, file_format}` (async, sets the world); `get_viewport_screenshot
+  {max_size}` → `filepath`; `save_blend {filepath}`.
+- `mesh.import_mesh {files, destination, destination_name, replace_existing (default FALSE), save, combine_meshes,
+  material_import create_new|find_existing|skip, import_as_skeletal, import_animations}`.
+- `editor.import_texture {source_path, destination, settings:{compression, srgb, max_size, lod_group}}` (not
+  `source_file`/`dest_path` as the skill says).
+- `ui.import_sound_from_bytes {destination, bytes_b64, format_hint, settings:{loop, sound_class}, save}` — no replace
+  option (the whoosh replacement goes through `AssetImportTask`).
+- `audio.create_oneshot_sfx {asset_path, sound_wave}`; `create_looping_ambient_metasound {asset_path, sound_wave,
+  lfo_frequency, pitch_range:[min, max]}` (param is `pitch_range`); `apply_audio_template {asset_paths, template:{sound_class,
+  attenuation, submix, looping, …}}`; no audio runtime actions exist → Python `AudioComponent.is_playing()` probes.
+- `blueprint.add_component {asset_path, component_class, component_name, parent}` (param `component_name`); `add_node
+  {asset_path, node_type, graph_name, function_name, target_class, event_name, delegate_property_name, position}`;
+  `connect_pins {asset_path, source_node, source_pin, target_node, target_pin, graph_name}` (+ `disconnect_pins`);
+  `set_pin_default {asset_path, node_id, pin_name, value, graph_name}` (object pins accept asset paths);
+  `build_blueprint_from_spec` components carry only `{name, class, parent}` → component properties are set with
+  `set_component_property` before the spec call.
+- `mesh.set_actor_material {actor_name, material, slot}`; `editor.search_logs {pattern, category, verbosity, limit}`.
+- `import` namespace (17): `search_polyhaven` / `from_polyhaven` (straight into `/Game`, an HDRI/texture alternative),
+  `from_quaternius` only returns the itch.io URL (manual claim), `from_url`, `from_folder`, `from_zip`, Fab — not needed today.
+
+## Deliverables
+
+### A. Audio — synthesized SFX + theme, TTS voice (`/Game/Challenge/Audio/…`)
+
+| File / asset | How | Notes |
+|---|---|---|
+| `Scripts/synth_audio.py` | stdlib only; imports `write_wav`, `normalize`, `crossfade_loop`, `RATE` from `gen_ambient_waves.py` (same folder); seeded | writes `Saved/Generated/Audio/day12_whoosh.wav` (0.6 s: band-passed noise sweep, pitch drop), `day12_hit.wav` (0.3 s: 90 Hz thump + click), `day12_chime.wav` (0.4 s: 880 + 1320 Hz partials, decay), `day12_theme_valley.wav` (24 s loop: Am–F–C–G additive pads, seeded pentatonic pluck melody, soft wind bed, crossfade loop; ≈ 1.06 MB) |
+| `Scripts/tts_line.ps1` | Windows PowerShell 5.1, `System.Speech.Synthesis.SpeechSynthesizer`, voice `Microsoft David Desktop`, rate −1, `SetOutputToWaveFile` 22050 Hz 16-bit mono; params `-Text`, `-Out`, `-Voice` | line: *"Rest by the fire, traveller. Bandits hold the camp on the north bank — the pass beyond is yours once you clear it."* → `Saved/Generated/Audio/day12_vo_ranger.wav` (≈ 7 s; duration measured with `wave` → `StingDelay`) |
+| `SW_AttackWhoosh` (replaced in place), `SW_Hit`, `SW_VO_Ranger`, `SW_ThemeValley` | ONE Python `unreal.AssetImportTask` batch (Day 9 pattern, `replace_existing`, `bLooping` on the theme) | replacing the wave keeps `MS_AttackWhoosh`, its hearing binding and both characters' `AttackSound` intact; `get_sound_wave_info` shows 0.35 → 0.6 s |
+| `SW_Chime` | `ui.import_sound_from_bytes {bytes_b64, destination, format:"wav"}` (the typed-action proof; ≈ 18 kB) | |
+| `MS_Hit`, `MS_Chime`, `MS_VO_Ranger` | `audio.create_oneshot_sfx {asset_path, sound_wave}` ×3 → `apply_audio_template`: SFX → `SC_SFX` + `ATT_Default`; VO → `SC_Voice` + `ATT_Default` | `validate_metasound` ×3 |
+| `MS_ThemeValley` | `audio.create_looping_ambient_metasound {sound_wave, lfo_frequency:0.05, pitch_range:[1.0, 1.0]}` → template `SC_Music` + `Submix_Music` | fallback if the pitch range must be non-flat: `create_looping_ambient_cue` (Sound Cue Loop) |
+| `ATT_Campfire` | `audio.create_sound_attenuation` Sphere 800 / falloff 2200, NaturalSound, −60 dB | audible faintly at `PS_Campfire` (1500 cm south), full at the fire — "fades in as you approach" |
+| `Music_Campfire` | `mesh.spawn_actor {class_or_mesh:"AmbientSound", location:(−3000, −3000, 120), name:"Music_Campfire", folder:"Challenge/Audio", properties:{"AudioComponent.Sound": MS_ThemeValley, "AudioComponent.AttenuationSettings": ATT_Campfire, bIsSpatiallyLoaded:false}}` | the PC's wind bed keeps playing underneath (both `SC_Music`) |
+| Hit SFX on the cue | `add_node {graph_name:"OnExecute", node_type:"CallFunction", function_name:"PlaySound2D", target_class:"GameplayStatics"}` + `add_node PrintString` → `disconnect_pins K2Node_CallFunction_0.then ↔ K2Node_FunctionResult_0.execute` → `connect_pins` Print.then → PlaySound2D.execute → Print2.execute; Print2.then → Return.execute → `set_pin_default {node_id:<PlaySound2D>, pin_name:"Sound", value:"/Game/Challenge/Audio/MS_Hit.MS_Hit"}`, Print2 `InString` "CHALLENGE_HIT_SFX", `bPrintToScreen` false → `compile_blueprint` → `get_graph_data OnExecute` read-back | 2D is right for the player's own hits; the log line is the smoke's proof |
+
+### B. Character — Blender-built ranger, `auto_rig`, scripted walk (`/Game/Challenge/Generated/Characters/…`)
+
+- `blender.status` (found 5.2, `sessions`) → `blender.launch {factory_startup:true}` (GUI, on camera) → `get_addon_status`,
+  `get_scene_info` (record `backend`, ports).
+- `Scripts/Blender/build_ranger.py` (kept as a dev tool; its text is the `code` of `execute_blender_code`): clears the
+  scene, builds a 1.8 m low-poly ranger standing on Z 0 facing −Y in A-pose from primitives (torso, hips, head, neck, hat
+  brim, upper/lower arms + hands, thighs/shins/boots, backpack) joined by exact Boolean unions into ONE shell, faces
+  assigned to 4 materials by region (coat green, trousers brown, boots/hat dark, skin) — Principled BSDF found by node
+  `type`, never by name; `get_viewport_screenshot` → `day12_01_blender_ranger.png`; `export_scene {filepath:
+  Saved/Generated/Art/ranger_mesh.glb, format:"glb", object_names:["Ranger"]}`.
+- `blender.analyze_mesh {input:[glb]}` (sync: tris, watertight, loose parts, dimensions_cm ≈ 180 tall) →
+  `blender.auto_rig {input:[glb], rig_type:"basic_human", name:"Ranger", format:"fbx"}` (worker, async job; result
+  `bone_names`, `weighting` automatic | envelope, `weighted_vertex_ratio`, `height_cm`, `output` = `SK_Ranger.fbx`).
+- `Scripts/Blender/walk_cycle.py` via `blender.run_script {input:[SK_Ranger.fbx], code, inputs:{fps:24, frames:24}}`:
+  imports the rigged FBX, keyframes the metarig deform bones (`thigh.L/R` ±25° swing, `shin.L/R` bend on the back
+  swing, `upper_arm.L/R` counter-swing ±20°, `forearm.L/R` 15°, `spine` bob ±1.5 cm at 2×) over 24 frames, action
+  `Walk`, exports FBX with `bake_anim=True` (Unreal preset: Face smoothing, deform bones only, no leaf bones) →
+  `outputs.fbx` = `SK_Ranger_Walk.fbx`. Bone names come from the `auto_rig` result (the script resolves them by prefix).
+- `blender.render_preview {input:[SK_Ranger_Walk.fbx], views:4, engine:"eevee", resolution:512}` → 4 PNGs → contact
+  copy `day12_02_ranger_preview.png`.
+- `mesh.import_mesh {files:[SK_Ranger_Walk.fbx], destination:"/Game/Challenge/Generated/Characters",
+  destination_name:"SK_Ranger", import_as_skeletal:true, import_animations:true, material_import:true, save:true}` →
+  `SK_Ranger`, `SK_Ranger_Skeleton`, `SK_Ranger_PhysicsAsset`, the walk sequence (renamed `AS_Ranger_Walk`), 4 materials
+  → `animation.get_animation_info` (24 frames, 1 s), `get_skeleton_info` (bone count). Fallback: mesh first, then the
+  animation FBX with the skeleton param; colours missing → `material.create_material_instance` ×4 from a flat colour
+  material assigned by Python `set_material`.
+- `BP_Ranger` (`/Game/Challenge/Blueprints/NPC/BP_Ranger`, parent `ChallengeInteractableActor`): `blueprint.
+  create_blueprint` → `add_component {component_class:"SkeletalMeshComponent", component_name:"Body", parent:"Mesh"}` →
+  `set_component_property Body SkeletalMeshAsset` / `AnimationMode AnimationSingleNode` / `AnimationData
+  (AnimToPlay=AS_Ranger_Walk, bSavedLooping=True, bSavedPlaying=True)` (Python `SingleAnimationPlayData` fallback) →
+  `build_blueprint_from_spec` (`day12_bp_ranger_spec.json`): variables `VoiceLine` (`object:SoundBase` = MS_VO_Ranger),
+  `Sting` (`object:SoundBase` = MS_Chime), `bVoicePlayed` bool, `StingDelay` float (VO duration + 0.3); graph:
+  `event ActorBeginOverlap` → `DynamicCast ChallengePlayerCharacter` → `Branch (NOT bVoicePlayed)` → `Speak`;
+  `event BeginPlay` → `AddDelegate OnInteracted` ← `CustomEvent OnTalk(InstigatorActor)` → `Speak` (E replays the line —
+  the dispatcher finally bound); `CustomEvent Speak` → `PlaySoundAtLocation (VoiceLine, GetActorLocation)` →
+  `Set bVoicePlayed` → `PrintString "CHALLENGE_VOICE ranger line played"` → `K2_SetTimer (PlaySting, StingDelay)`;
+  `CustomEvent PlaySting` → `PlaySound2D (Sting)` → `PrintString "CHALLENGE_STING"` → `compile_blueprint` →
+  `auto_layout {formatter:"shovel"}` → CDO `Prompt` "Talk to the ranger" → save. `AddDelegate` refused → overlap-only
+  trigger (finding).
+- Placed as `NPC_Ranger` via `mesh.place_blueprint_actor` at (−2700, −2650) yaw −135 (NE of the fire, facing the fire
+  and the approach), folder `Challenge/NPC`, non-spatial → `challenge_snap_to_ground {actors:["NPC_Ranger"],
+  seat:"pivot"}` (bounds would include the 250 cm sphere) → editor capture to check the facing (rotate `Body` if the
+  Blender −Y front lands wrong) → save.
+
+### C. Concept art — Blender render → texture → board at the campfire
+
+- GUI session: `get_polyhaven_status` → `search_polyhaven_assets {asset_type:"hdris", query:"alps" | "mountain"}` → pick
+  an alpine sky → `download_polyhaven_asset {asset_id, asset_type:"hdris", resolution:"2k"}` (async, sets the world HDRI).
+  Offline fallback: a Nishita sky texture.
+- `Scripts/Blender/concept_scene.py` via `execute_blender_code {timeout_s:500}`: keeps the `Ranger`; a 2016 m ground
+  plane (256² subdivisions) displaced by `valley_2017_preview.png` (strength 183 m — the real valley), material mixing
+  grass (low) / rock (slope, from the geometry normal) / snow (> 100 m); a river strip |y| ≤ 12 m at Z −3 (glossy blue);
+  ~500 pine instances (cone + trunk, linked data) placed by sampling the heightmap in the grass band; a campfire (orange
+  point light + emissive sphere) with the ranger 4 m from the camera; a low fog layer (cube with Principled Volume) and a
+  warm low sun; camera 35 mm at the campfire looking north-east across the river; Eevee 64 samples 1920×1080 →
+  `Saved/Generated/Art/concept_valley.png` (`bpy.ops.render.render(write_still=True)`). `get_viewport_screenshot` before
+  the render → `day12_03_blender_concept_scene.png`; the render copied to `day12_04_concept_valley.png`. Fallback:
+  Cycles CPU 32 samples 1280×720.
+- `editor.import_texture {source_path, destination:"/Game/Challenge/Generated/Art/T_Concept_Valley", settings:{srgb:true}}`
+  → `material.build_material_graph` `/Game/Challenge/Materials/M_ConceptBoard` (Unlit: `TextureSample T_Concept_Valley`
+  → EmissiveColor; spec `day12_m_conceptboard_spec.json`, Day 8 vocabulary) → `ConceptBoard` = `mesh.spawn_actor
+  {class_or_mesh:"/Game/LevelPrototyping/Meshes/SM_Cube", location:(−3350, −2650), rotation yaw 45 pitch −8, scale
+  (0.05, 1.92, 1.08), name, folder:"Challenge/Props", properties:{bIsSpatiallyLoaded:false}}` → `mesh.set_actor_material
+  {actor_name:"ConceptBoard", material:M_ConceptBoard, slot:0}` → `challenge_snap_to_ground {actors:["ConceptBoard"],
+  seat:"bounds_bottom"}` (NW of the fire, facing the approach). Stretched side faces are the "frame"; fallback
+  `/Engine/BasicShapes/Plane` if the cube's UVs look wrong.
+- `blender.save_blend {filepath: Saved/Generated/Art/day12_concept.blend}`; the GUI stays open for the camera.
+
+### D. Verification runs
+- **Regressions** on the fresh instance, BEFORE anything new exists: Day 11 `day11_smoke.json` (17 rows; bandit roots by
+  UAID tails) and Day 5 `day5_smoke.json` (8 rows, `Campfire`: the prompt path this day extends) → reports via
+  `Saved/Generated/summarize_smoke.py`; shader batch checked first (`=== Material stats ===`).
+- **Geometry sanity**: the Day 5 / Day 3 walkers stop ~150 cm south of the fire (y ≈ −3150): 5.8 m from `NPC_Ranger` at
+  (−2700, −2650) → outside its sphere → the old smokes keep their prompt lines. The Day 12 walker aims at (−2750, −2700)
+  and stops within 100 cm → inside the ranger's sphere (≈ 1.5 m from him), outside the campfire's (≈ 3.4 m from the fire
+  centre) → `do_interact()` picks the ranger.
+- **Live check** (plain PIE, `challenge.StartTag Campfire`): `Music_Campfire` playing (Python `AudioComponent.is_playing()`
+  by label), `NPC_Ranger` `Body.is_playing()` + `get_position()` advancing, `get_ai_actors` untouched, the Day 5-style
+  walker to (−2750, −2700) → prompt "[E] Talk to the ranger" → the log `CHALLENGE_VOICE …` on overlap → `CHALLENGE_STING`
+  after `StingDelay` → `do_interact()` → `interacted by` + a second `CHALLENGE_VOICE` (the bound dispatcher) → `do_attack()`
+  near nothing (whoosh v2 audible on camera only; the hit line needs the dummy — smoke B) → `capture_viewport
+  {include_hud:true}` native: `day12_05_pie_campfire_approach.png` (from `PS_Campfire`: fire, board, ranger walking),
+  `day12_06_pie_ranger_talk.png` (prompt over the HUD, ranger adjacent, board behind). → `day12_live_check.json`.
+- **Smoke A** `day12_smoke_campfire.json` (marker `CHALLENGE_DAY12`, 16 s, `settle_timeout 20`, `pre_pie.console
+  ["challenge.StartTag Campfire"]`, slot kept): samples `voice` (property `bVoicePlayed` on `actor:BP_Ranger`), `prompt`
+  (`InteractionComponent.bPromptVisible` on `player_pawn`), `player_hp` (gas), `vel`, `pos`; probes: 1.0 s walker to
+  (−2750, −2700) stop 100; 2.0 s `CHALLENGE_MUSIC playing=… sound=…` (AmbientSound by label) + `CHALLENGE_NPC playing=…
+  pos=…`; 4.0 s the NPC line again (position advanced → "anim=… advanced=True"); 12.0 s `do_interact()`; 15.0 s state
+  line. `log_patterns` must_present [`CHALLENGE_MUSIC playing=True`, `CHALLENGE_NPC playing=True`, `advanced=True`,
+  `CHALLENGE_VOICE`, `CHALLENGE_STING`, `interacted by`], must_absent [`Respawned`, `PromptWidgetClass is not set`],
+  observe_only [`prompt shown: Talk to the ranger`, `prompt shown: Rest by the fire`, `Campfire heals`]. `expect`:
+  `walked` vel.len gt 50 ever · `reached` pos.y gt −2900 final · `voice_within_8s` voice becomes_true_within 8 s ·
+  `prompt_seen` prompt becomes_true_within 6 s · `healed_or_full` player_hp gte 100 final · `no_respawn` · `clean_log`.
+- **Smoke B** `day12_smoke_hit.json` (marker `CHALLENGE_DAY12B`, 6 s, `StartTag Camp`): 1.0 s `do_attack()` at the training
+  dummy (250 cm ahead of `PS_Camp`, Day 4 geometry); sample `dummy_hp` (gas on `actor:BP_TrainingDummy`); must_present
+  [`GCN_Attack_Impact: hit`, `CHALLENGE_HIT_SFX`, `melee sweep: 1 victim`]; `expect` `dummy_hit` dummy_hp eq 75 final ·
+  `clean_log`. (Editor-time proof for the whoosh: `get_sound_wave_info SW_AttackWhoosh` duration 0.6.)
+- Screenshots (`Saved/Screenshots/Challenge/`): `day12_01_blender_ranger.png`, `day12_02_ranger_preview.png`,
+  `day12_03_blender_concept_scene.png`, `day12_04_concept_valley.png`, `day12_05_pie_campfire_approach.png`,
+  `day12_06_pie_ranger_talk.png`, `day12_07_pie_campfire_end.png` (end protocol, native, HUD).
+
+### E. Files (`Saved/Generated/` unless noted)
+`Scripts/synth_audio.py`, `Scripts/tts_line.ps1`, `Scripts/Blender/{build_ranger,walk_cycle,concept_scene}.py`;
+`Audio/day12_{whoosh,hit,chime,theme_valley,vo_ranger}.wav`; `Art/{ranger_mesh.glb, concept_valley.png,
+ranger_preview_*.png, day12_concept.blend}`; `day12_launch_proof.json` (health, `toolset.list`, the launch log lines),
+`day12_schemas.json` (the discovered schemas that matter), `day12_regressions.json`, `day12_audio.json` (durations,
+sizes, import routes, MetaSounds, templates, the cue edit), `day12_blender.json` (status / launch / HDRI / job ids),
+`day12_character.json` (analyze_mesh, auto_rig result incl. bone names + weighting, run_script outputs, import result,
+anim info), `day12_bp_ranger_spec.json`, `day12_concept.json` (render settings, import_texture, material), `day12_m_conceptboard_spec.json`,
+`day12_live_check.json`, `day12_smoke_campfire.json`, `day12_smoke_hit.json`, `day12_probe_{walk,audio_state,interact,state}.py`,
+`day12_smoke_report_<id>.json` ×N, `day11_regression_report_<id>.json`, `day5_regression_report_<id>.json`.
+
+### F. Docs / memory
+- `Docs/challenge-game-pass.md`: board row 12 ✅ + date; protocol paragraph "**Asset generation** (Day 12)" (the blender
+  namespace: worker vs GUI, job polling, `run_script` contract, the FBX preset needs `bake_anim`; the two sound-import
+  routes; `AddDelegate` in specs; `challenge_snap_to_ground seat:"pivot"` for actors with big overlap spheres); geography
+  row "Campfire (12)" (`NPC_Ranger` (−2700, −2650), `ConceptBoard` (−3350, −2650), `Music_Campfire`, who overlaps what);
+  Day 12 brief "Done" pointer; **Since Day 12** notes — Day 13 (add `day12_smoke_campfire.json` + `day12_smoke_hit.json`
+  to the suite; `Content/Challenge/Generated/` cooks; `Scripts/Blender/` is a dev folder; polish: fire VFX / cave torch
+  still open; the cue's `PlaySound2D` is 2D by design) and Day 14 (the campfire shot: `Cam_Campfire` frames the board,
+  the walking ranger and the fire with the theme; the 1080p concept render is a ready still for the wrap; the Blender
+  GUI/worker can encode the montage — `blender.run_script` instead of a manual `blender.exe -b`); Day 12 log
+  (deliverables, provenance table — asset → tier/source → the honest copy line; how it went; actions per namespace; the
+  blender job table; the audio table with durations/sizes/routes; the live-check timeline; both smoke tables; clip notes;
+  ToDos); claim-ledger row 12; registry rows (Scripts, WAVs, `SW_*`/`MS_*`/`ATT_Campfire`, `SK_Ranger` + skeleton + anim +
+  materials, `BP_Ranger`, `T_Concept_Valley`, `M_ConceptBoard`, level actors with WP packages, screenshots).
+- `Docs/challenge-game-pass-plan.md`: Day 12 brief pointer; append this section as "# Day 12 execution plan" + Outcome.
+- Memory: `challenge-game-pass-sessions.md` (Day 12 done; next Day 13 = validation + package; what Day 12 left in the
+  level), `shovel-environment-quirks.md` (Day 12 findings bullet), `MEMORY.md` hooks.
+
+## Steps (in order)
+
+**0. Start protocol** (the `/mcp` gate, the schema discovery, `blender.status`, the cue graph read and the ground
+queries were done in plan mode) — record them: `day12_launch_proof.json` (health, `toolset.list`, the launch log lines,
+the proxy drop/reconnect timing) + `day12_schemas.json` → remaining discoveries as needed (`create_sound_attenuation`,
+`disconnect_pins`, `place_blueprint_actor`) → `challenge_gamepass_set_status {day:12, status:"InProgress"}` → Day 11 +
+Day 5 regressions → `summarize_smoke.py` ×2 → `day12_regressions.json`.
+
+**1. Audio files + import (§A)** — Write `synth_audio.py`, `tts_line.ps1` → run both → `wave` read-back (durations,
+sizes) → the AssetImportTask batch + `import_sound_from_bytes` (chime) → `get_sound_wave_info` ×5 → MetaSounds ×4 →
+templates → `ATT_Campfire` → `Music_Campfire` → `validate_metasound` → saves → `day12_audio.json`.
+
+**2. Blender up (§B/C)** — `status` → `launch` → `get_addon_status` / `get_scene_info` → `get_polyhaven_status` → HDRI
+search + download (poll) → `day12_blender.json`.
+
+**3. Ranger (§B)** — Write `Scripts/Blender/build_ranger.py` → `execute_blender_code` → viewport shot → `export_scene` glb →
+`analyze_mesh` → `auto_rig` (poll) → Write `walk_cycle.py` with the returned bone names → `run_script` (poll) →
+`render_preview` (poll) → `mesh.import_mesh` → anim/skeleton read-back → rename → `day12_character.json`.
+
+**4. `BP_Ranger` + `NPC_Ranger` (§B)** — create → `add_component` → component props → spec build → compile → layout → CDO →
+save → place → snap (pivot) → facing check → save.
+
+**5. Concept (§C)** — Write `concept_scene.py` → `execute_blender_code` (viewport shot, render) → `import_texture` →
+`M_ConceptBoard` → `ConceptBoard` + material → snap → editor capture `day12_04b_campfire_editor.png` (camera (−3000,
+−4200, 350) toward the fire: board, ranger, fire) → `save_blend` → saves → `day12_concept.json`.
+
+**6. Hit SFX on the cue (§A)** — graph edit → compile → export → record in `day12_audio.json`.
+
+**7. Live check (§D)** → `day12_05`, `day12_06`, `day12_live_check.json` → `stop_pie`.
+
+**8. Smokes A + B (§D)** — Write the probes + both JSONs (scratchpad generator; no `.py` token inside inline python) →
+`run_pie_smoke` → `poll_pie_smoke` → `summarize_smoke.py` → `ok:true` each (re-tune and re-run on a failure; keep reports).
+
+**9. End protocol** — `list_dirty_packages` → `save_packages` → `validate_map` → `list_errored_blueprints` →
+`challenge_gamepass_set_status {day:12, status:"Done"}` + `get_data_table_rows` read-back (PIE stopped) →
+`challenge.StartTag Campfire` → `start_pie` → `set_control_rotation` yaw 90 → ~3 s → `capture_viewport {include_hud:true}`
+native → `day12_07`; PIE stays running with the theme playing and the ranger walking in place.
+
+**10. Docs + memory (§F)**; append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Verification (what "done" means)
+- Launch proof recorded (`toolset.list` 2 persisted tools, no register call); both regressions ok (Day 11 17/17, Day 5 8/8).
+- Audio: five waves read back with the planned durations (`SW_AttackWhoosh` 0.6 s), four MetaSounds valid, templates
+  applied (class / attenuation / submix read back), `Music_Campfire` placed with `MS_ThemeValley` + `ATT_Campfire`, the
+  cue's `OnExecute` shows `PlaySound2D (MS_Hit)` + the print in its export.
+- Character: `auto_rig` result recorded (rig type, weighting, bone count, height ≈ 180 cm); `SK_Ranger` + skeleton +
+  `AS_Ranger_Walk` (24 frames) + materials in `/Game/Challenge/Generated/Characters`; `BP_Ranger` compiles clean with the
+  bound dispatcher; `NPC_Ranger` seated at (−2700, −2650), facing the fire, walking in place in PIE.
+- Concept: `concept_valley.png` 1920×1080 from Blender; `T_Concept_Valley` + `M_ConceptBoard`; `ConceptBoard` seated and
+  visible from `PS_Campfire`; `day12_concept.blend` saved.
+- Live check: music playing at spawn; prompt "Talk to the ranger"; `CHALLENGE_VOICE` on overlap and again on E;
+  `CHALLENGE_STING` after the line; screenshots show the board, the ranger and the HUD.
+- Smokes: A ok (voice within 8 s, prompt, music + NPC lines, interact line), B ok (`CHALLENGE_HIT_SFX`, dummy 75).
+- `validate_map` clean; no errored Blueprints; `DT_GamePass` Day12 = Done and `ChallengeSlot.sav` `DayStatus[11]` = 2;
+  PIE running at `Campfire`; docs / plan / memory updated; no git commit.
+
+## Risks / fallbacks
+- **The proxy drops again** (a Blender launch does not restart the editor, so unlikely) → the user reconnects in `/mcp`.
+- **`blender.launch` fails on the RDP session** → `blender.set_path` / start Blender by hand with
+  `"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" --python "<plugin>/Resources/Blender/shovel_bridge.py" --
+  --mode gui` (the bridge finds a user-started Blender); worker-only fallback: build the ranger and the concept scene
+  through `run_script` (headless Eevee/Cycles; `render_preview` for views) — the GUI is nice-to-have, not required.
+- **Bone heat fails** on the union shell → `auto_rig` falls back to envelope weights (recorded, acceptable for a blocky
+  ranger); a `remesh {mode:"voxel"}` pass first if the shell has loose parts.
+- **The walk FBX imports without the clip** → import the mesh first, then the animation FBX onto `SK_Ranger_Skeleton`;
+  bone names differ from the plan → the script resolves by prefix and the `auto_rig` result lists them.
+- **Facing**: Blender −Y front may land as UE −Y or +X — checked with a capture, fixed on the `Body` component.
+- **Eevee render fails** (no GPU context) → Cycles CPU 32 samples 1280×720; **Poly Haven offline** → Nishita sky.
+- **`import_sound_from_bytes` refuses the replace** → AssetImportTask (already the route for the four bigger waves).
+- **Flat pitch range refused** by the looping template → `create_looping_ambient_cue`.
+- **`AddDelegate` unsupported in the spec** → overlap-only trigger; E still logs `interacted by` (the campfire's dispatcher
+  stays unbound — ToDo).
+- **`add_node` on the cue's `OnExecute` fails** → skip the hit SFX, keep the whoosh replacement, record the finding.
+- **`SM_Cube` UVs** stretch the painting → `/Engine/BasicShapes/Plane` upright.
+- **Time**: the concept render and three Blender jobs are the long poles (≈ 2 min each); the GUI freezes during
+  `execute_blender_code` (main thread) — keep `timeout_s` ≤ 500 and never sleep inside.
+- **Scope**: no C++ (the campfire's own `OnInteracted` stays unbound; the ranger owns the voice line), no fire VFX / cave
+  torch (Day 13 polish), no `git add/commit`, `.md` only under `Docs/`, VRM4U untouched in the `.uproject`, the
+  Day 11 bandits untouched (9 km away, nothing at the campfire is a stimulus).
+
+**Outcome (2026-09-25)** — every deliverable landed, with these deviations: (1) the user relaunched the editor twice before the work started and the proxy needed the `/mcp` reconnect; (2) the concept scene's first take used the 8-bit preview PNG with a wrong height mapping and its `execute_blender_code` blocked the editor for two minutes — the final render came from the worker (`run_script`) with a 16-bit PNG written from the r16 and a Nishita sky; (3) `editor.import_texture` misnamed the texture twice, `AssetImportTask` did it; (4) the ranger's dispatcher binding could not be built (no CustomEvent parameters) — overlap trigger only; (5) `import_sound_from_bytes` (subagent) produced `SW_Chime1` next to the Python `SW_Chime`; (6) smoke A needed a second run after two probes shared a variable; (7) the walk clip collapsed the rig in PIE (root scale 100 from the FBX preset) — `FBX_SCALE_UNITS`, delete + re-import, which crashed the editor once (engine assertion on the rename) and was redone after a detached relaunch; (8) the `Body` yaw had to be set on the placed instance. Smokes A 8/8 and B 5/5, regressions Day 5 8/8 and Day 11 17/17 (log pattern index-brittle).
