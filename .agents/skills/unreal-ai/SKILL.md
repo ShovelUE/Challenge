@@ -109,12 +109,12 @@ description: Use when authoring AI via Shovel MCP — behavior trees, blackboard
 ### Perception (11)
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `add_perception_component` | `asset_path`, `dominant_sense?` | Attach to AIController |
+| `add_perception_component` | `asset_path`, `dominant_sense?` | Attach to AIController. Refuses if one exists anywhere (own/parent BP/C++) |
 | `configure_sight_sense` | `asset_path`, `radius`, `lose_radius`, `fov?`, `affiliation?` | Sight |
 | `configure_hearing_sense` | `asset_path`, `range`, `affiliation?` | Hearing |
 | `configure_damage_sense` / `configure_touch_sense` | `asset_path`, `properties` | Damage/touch |
 | `remove_sense` | `asset_path`, `sense_class` | Remove sense |
-| `get_perception_config` / `validate_perception_setup` | `asset_path` | Inspect / lint |
+| `get_perception_config` / `validate_perception_setup` | `asset_path` | Inspect / lint. Returns `component_source` |
 | `add_stimuli_source_component` / `configure_stimuli_source` | `actor_path`, `auto_register?`, `senses?` | Source side |
 | `get_ai_system_config` | — | Global AI system state |
 | `add_perception_to_actor` | `actor_path`, `senses[]?`, `register_as_source?` | One-shot perception on live actor (no AIController authoring). Adds `AIPerceptionComponent` for requested senses, optionally stimuli source. Idempotent. |
@@ -127,8 +127,8 @@ description: Use when authoring AI via Shovel MCP — behavior trees, blackboard
 ### AI Controllers (10)
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `create_ai_controller` | `save_path`, `name`, `bt_path?`, `bb_path?` | Create AIC BP |
-| `set_ai_controller_bt` | `asset_path`, `bt_path` | Link BT |
+| `create_ai_controller` | `save_path`, `bt_path?`, `bb_path?` | Create AIC BP; with `bt_path` assigns it like `set_ai_controller_bt` (`bt_assigned`, `assigned_via`) |
+| `set_ai_controller_bt` | `asset_path`, `bt_path`, `bb_path?`, `bt_property?`, `bb_property?`, `wire_graph?` | Make the controller run the BT on possess. `assigned_via`: `property` (BehaviorTree UPROPERTY/BP var on CDO) → `graph_literal` (existing RunBehaviorTree node) → `event_graph` (adds OnPossess→RunBehaviorTree). Several BT props → pass `bt_property`. `wire_graph:false` + nothing to write = error |
 | `set_pawn_ai_controller_class` | `pawn_path`, `controller_class` | Bind pawn → AIC |
 | `set_ai_controller_flags` | `asset_path`, flags | Possession/net flags |
 | `set_ai_team` / `get_ai_team` | `asset_path`, `team_id?` | Genericteam ID |
@@ -207,14 +207,14 @@ ai_query({ action: "batch_add_bb_keys", params: {
 ai_query({ action: "create_behavior_tree", params: { save_path: "/Game/AI/BT", name: "BT_Guard", blackboard_path: "/Game/AI/BB/BB_Guard" } })
 ai_query({ action: "build_behavior_tree_from_spec", params: {
   save_path: "/Game/AI/BT/BT_Guard",
-  spec: { root: { node_class: "BTComposite_Selector", children: [
-    { node_class: "BTTask_MoveTo", properties: { AcceptableRadius: 100 } },
-    { node_class: "BTTask_Wait", properties: { WaitTime: 2.0 } }
+  spec: { root: { type: "Selector", children: [
+    { type: "BTTask_MoveTo", properties: { AcceptableRadius: 100 } },
+    { type: "BTTask_Wait", properties: { WaitTime: 2.0 } }
   ]}}
 }})
 
 // 3. Controller + perception
-ai_query({ action: "create_ai_controller", params: { save_path: "/Game/AI/AIC", name: "AIC_Guard", bt_path: "/Game/AI/BT/BT_Guard", bb_path: "/Game/AI/BB/BB_Guard" } })
+ai_query({ action: "create_ai_controller", params: { save_path: "/Game/AI/AIC/AIC_Guard", bt_path: "/Game/AI/BT/BT_Guard", bb_path: "/Game/AI/BB/BB_Guard" } })
 ai_query({ action: "add_perception_component", params: { asset_path: "/Game/AI/AIC/AIC_Guard", dominant_sense: "Sight" } })
 ai_query({ action: "configure_sight_sense", params: { asset_path: "/Game/AI/AIC/AIC_Guard", radius: 2000, lose_radius: 2500, affiliation: "DetectEnemies" } })
 ```
@@ -265,6 +265,8 @@ ai_query({ action: "runtime_run_eqs_query", params: { querier_actor: "Persistent
 - **BT node classes come from `list_bt_node_classes`** — mismatched names fail loudly.
 - **Scaffolding builds full stacks** — don't stack on existing setups; each call creates new BT/BB/AIC.
 - **`asset_path` vs `save_path`**: `save_path` (no class suffix) for create; full `asset_path` (`/Game/.../Name`) for edit. `list_*` first if unsure.
+- **BT spec nodes use `type`** (`Selector`/`Sequence`/`SimpleParallel` or a class like `BTTask_Wait`); decorators/services use `class`. `node_class` is only what `export_bt_spec` reports.
+- **Perception/stimuli on parent BP or C++ parent** are found and edited in place: `component_source` = `blueprint` | `inherited_blueprint` (edit goes to this BP's override, parent untouched) | `native` (this BP's CDO component). Don't add a second one.
 - **Perception `affiliation`**: `DetectEnemies`, `DetectFriendlies`, `DetectNeutrals`, `DetectAll`. Default usually too broad.
 - **Mass traits dedupe-checked** — `list_mass_traits` first to avoid "duplicate trait".
 - **Zone graphs are level actors, not assets** — `list_zone_graphs` returns per-level.

@@ -99,7 +99,7 @@ Intensity units: directional = lux; point/spot/rect = candelas/lumens per `Local
 
 | Action | Key Params | Purpose |
 |---|---|---|
-| `set_actor_uproperties` | `actor_name`, `properties`(dotted keys), `strict?` | Reflection writer on placed actors — atmosphere/fog/skylight/light-detail fields. **No rollback** on partial failure (unlike `spawn_actor`). |
+| `set_actor_uproperties` | `actor_name`, `properties`(dotted keys), `strict?` | Reflection writer on placed actors — atmosphere/fog/skylight/light-detail fields. **No rollback** across fields on partial failure (unlike `spawn_actor`); a single array/map field is all-or-nothing. |
 | `spawn_post_process_volume` | `unbound?`(def true), `priority?`, `blend_radius?`, `auto_exposure?{method,bias,min/max_brightness}`, `indirect_lighting_intensity?`, `bloom?{intensity,threshold}`, `location?`, `name?` | Spawn PPV; auto-flips `bOverride_*`. Lumen/vignette/grading NOT covered → python. |
 | `set_post_process_settings` | `actor_name`, same settings block | Same on an existing PPV. |
 | `build_lighting` | `quality?`(preview/medium/high/production), `apply_to?`(current_level/whole_world) | **Async** static-lighting bake; poll `shovel_get_async_job`. One at a time. |
@@ -124,7 +124,7 @@ Intensity units: directional = lux; point/spot/rect = candelas/lumens per `Local
 - **Real-time sky capture needs Movable** — `SkyLightComponent.bRealTimeCapture` only works with `Mobility:"Movable"`; on Static/Stationary it won't refresh without a recapture.
 - **`spawn_actor` resolves class by NAME, not path** — `"SkyAtmosphere"` ✓; a leading `/` routes to the StaticMesh loader instead.
 - **Dotted keys are component-only, one level** — `"PointLightComponent.Intensity"` ✓; `"Settings.LumenSceneDetail"` ✗ (`Settings` is a struct → "component not found"). PPV `FPostProcessSettings` beyond the typed handler ⇒ python.
-- **`spawn_actor` rolls back on write failure; `set_actor_uproperties` does NOT** — a partial reflection write on an existing actor persists even under `strict:true`. Read back and fix, or re-apply.
+- **`spawn_actor` rolls back on write failure; `set_actor_uproperties` does NOT** — fields written before a failing one persist even under `strict:true` (a failing array/map field itself stays unchanged). Read back and fix, or re-apply.
 - **Default light mobility is Stationary** — and typed setters no-op on non-Movable; set `mobility` first (Movable for dynamic sun/sky, Stationary/Static for baked).
 - **`build_lighting` is async & singleton, no failure signal** — poll `shovel_get_async_job`; verify the scene, don't trust silence. Lightmap res must be power-of-two 32–2048.
 - **Reflection-capture rebuild is unreachable programmatically** — no typed action and `BuildReflectionCaptures` isn't a UFUNCTION (so python can't call it either). Lumen (default) makes it mostly unneeded; else use the editor Build menu.

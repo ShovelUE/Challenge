@@ -4,12 +4,6 @@
       "command": "C:/Program Files/Epic Games/UE_5.8/Engine/Plugins/Marketplace/Shovel/Binaries/shovel_proxy.exe",
       "args": []
     },
-    "blender": {
-      "command": "uvx",
-      "args": [
-        "blender-mcp"
-      ]
-    },
     "rider": {
       "url": "http://127.0.0.1:64482/stream",
       "type": "http"

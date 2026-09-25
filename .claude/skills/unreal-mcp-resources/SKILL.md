@@ -53,7 +53,9 @@ Editor down:
 
 The proxy pushes `notifications/{tools,resources,prompts}/list_changed` when the editor
 actually goes down or comes back, so the client re-lists on its own — **no client restart
-needed** after starting the editor. Just retry the read.
+needed** after starting the editor. Just retry the read. If that first refresh is missed
+(client not listening yet, or re-list hit a busy editor) the proxy re-announces every 30s→120s
+until the client re-lists a live list — no `/mcp` reconnect needed.
 
 A stalled editor is not a down editor: during a Live Coding compile, a shader batch, GC or
 a PIE map load the HTTP server (game-thread ticked) misses its health probe while the
