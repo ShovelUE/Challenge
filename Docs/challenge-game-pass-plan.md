@@ -377,6 +377,7 @@ Honesty note for the copy: concept art is a real Blender render, the character i
 5. Assemble headless: `"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe" -b -P Scripts\montage_blender.py` (VSE `sequence_editor.strips.new_image` per PNG folder, 225 frames each, 1920×1080 H.264, no audio) → `Saved/Renders/Shovel_TwoWeeks_30s.mp4`.
 6. Optional in-engine master `LS_Wrap` with `add_camera_cut` at 0/7.5/15/22.5 s.
 **End**: `open_sequence LS_Wrap` + `play`, then PIE at `Camp` for the real playthrough. **Record**: render job ids, output paths, final mp4.
+**Done 2026-09-27** — see the Day 14 execution plan + Outcome at the end of this file and the Day 14 log in `challenge-game-pass.md` (the montage `Saved/Renders/Shovel_TwoWeeks_30s.mp4`; the clip harness was broken, the clips came from a scripted PIE; `LS_CaveFly` was replaced by `LS_CaveApproach`; the Blender encode took four jobs).
 
 ## Risks
 
@@ -3356,3 +3357,233 @@ settle, notes).
   the deny-listed GAS cue actions never called; `crash_restart_editor {force}` never used.
 
 **Outcome (2026-09-27)** — every deliverable landed, with these deviations: (1) two suite specs needed fixes before they were green (the Day 2 walker into the Day 4 dummy, the Day 9 HP floor after the lengthening — later a warning) and the Day 13 team smoke needed a second C++ pass (a dead bandit's perception kept writing `bCanSeePlayer`) plus two spec fixes (no `player_pawn` sample across a respawn, a probe typo); (2) the game target had never been built — `ALandscape::ForceLayersFullUpdate` needed a `WITH_EDITOR` guard and two C4458 shadowing errors were fixed; (3) the Mesh Partition commandlet took four launches (Git Bash path conversion, a PowerShell token problem) and 23 s to build; (4) `build_package` needed four calls: the default archive dir deletes the staged exe, the default layout is a Zen store, `-pak -iostore` gave the self-contained 1.3 GB archive, a fourth run after resaving `M_Valley` / `BP_Campfire`; (5) the packaged launcher had to learn that the archive-root exe is a bootstrap; (6) `search_logs` alternation and `verify_symbols` on private methods did not work (known). The suite ended 14 + 1 specs green on the final code (the Day 9 floor recorded as a warning), the package boots at the camp and at the cave, `validate_map` clean, Day13 Done, PIE at `Camp`.
+
+# Day 14 execution plan (session 2026-09-27, after Day 13)
+
+> The full 14-day master plan (briefs + the Day 2–13 execution plans) lives in `Docs/challenge-game-pass-plan.md`.
+> This file holds only the current day. After approval this section is appended to the Docs copy (step 8).
+
+## Context
+
+Day 14 is the calendar's **Fri 09-18 — two-week wrap + forward CTA**: *"30-second cut of the fortnight's best 4
+clips, back to back, no narration"* (post: "terrain from a sentence, an AI that plays the game to prove its own
+work, a crash fixed before the dialog closed"; reply = the hard CTA). The board's build goal: **`render_sequence
+LS_ValleyOrbit` + `LS_CaveFly` (MRP PNGs), `capture_pie_movement_clip` for ability + HUD and the chase
+(`include_ui`), a headless Blender VSE encode → `Saved/Renders/Shovel_TwoWeeks_30s.mp4`; end: `LS_Wrap` play, then
+PIE at `Camp` for the real playthrough**. Record render job ids, output paths, the final mp4. The master plan's four
+shots: (1) valley orbit — Day 1's terrain, (2) ability + HUD — the Day 4 GAS / smoke proof, driven by the harness
+itself, (3) bandit chase ending on the Day 13 ragdoll kill — Day 11's AI, (4) cave flythrough — Day 8's mesh terrain.
+The claim ledger's row 14 ("Two weeks in 30 seconds") and the Day 9 row's open receipt (a *failing* async job) are
+closed today. This is the last calendar day: afterwards every board row is ✅.
+
+**Session-start facts (verified 2026-09-27 ~14:30 local, read-only)**
+- Same editor instance as the end of Day 13 (log `Saved/Logs/Challenge.log`, started 11:14): Shovel **0.32.0**
+  (1768 actions / 35 namespaces), licence valid to 2026-10-15, **PIE off** (the user stopped it), 0 dirty packages,
+  `dialogs:[]`. `DT_GamePass` Day01–13 `Done`, Day14 `Locked`.
+- **Movie Render Pipeline is loaded**: the plugin is not in `Challenge.uproject` (`EnabledByDefault:false`) but
+  `Shovel.uplugin` depends on `MovieRenderPipeline` + `LevelSequenceEditor`, so `unreal.MoviePipelineQueueSubsystem`
+  exists in this editor (checked from Python) and `sequencer.render_sequence {sequence_path, output_directory,
+  resolution_x, resolution_y}` ("via Movie Render Pipeline, async, PNG frames") can run. No MRP settings are exposed by
+  the action (no UI pass — UMG is not composited, hence the PIE captures for shots 2/3).
+- Sequences on disk: `LS_ValleyOrbit` (12 s, 30 fps, `Cam_Orbit` bound, one camera-cut section; 360 frames) and
+  `LS_CaveFly` (8 s, 30 fps, `Cam_Cave`; 240 frames) — display rate read via `get_info` (`display_rate 30/1`,
+  `tick_resolution 24000`). Cameras: `Cam_Orbit` at (−7794, −6500, 3500) and `Cam_Cave` parked at (12850, 14060,
+  180), both 35 mm on the 23.76 × 13.365 (16:9) filmback, non-spatial. **`Cam_Chase` and `Cam_Campfire` do not exist**
+  (the geography table lists them for today). **No lights in the level** besides the sky rig (0 point/spot lights) —
+  the cave interior is unlit (Day 8 finding 9).
+- Nothing rendered yet: no `Saved/Renders/`, no montage script; `Scripts/Blender/` holds `build_ranger.py`,
+  `concept_scene.py`, `walk_cycle.py` (the `run_script` contract: globals `bpy, inputs, output_dir, outputs,
+  progress`; jobs land in `Saved/Shovel/Blender/jobs/run_script_<stamp>/`). Blender 5.2.1 detected at `C:/Program
+  Files/Blender Foundation/Blender 5.2/blender.exe`, no session open (the worker starts on demand). No ffmpeg on PATH
+  (Blender's bundled one does the H.264). Host Python 3.13 has PIL (no numpy). 114 GB free.
+- `editor.capture_pie_movement_clip` (schema read): same model as `run_pie_smoke` + a viewport frame every
+  `capture_interval` (**clamped 0.05–5 s**, i.e. ≤ 20 fps on the game clock), `include_ui` (offscreen Slate composite
+  — the HUD lands in every frame), `view_target_actor` (`SetViewTarget` by label — `Cam_Chase`), `probe_scripts`,
+  `input_events`, `stages.pre_pie`, `actor_setup`, `time_dilation` (0.01–10, "slowing time yields MORE frames across
+  the same motion"), `clock: game|wall` (governs `duration`, `capture_interval` and every `at_seconds` together),
+  `settle` (default on), `unthrottle` (default on — load-bearing for a backgrounded editor), `discard_first_frames`
+  (default 1), `output_path`, `max_samples`; frames are **viewport-native** — the docked PIE viewport is 2620 × 2684
+  (`day13_05_pie_camp_end.png`), with the HUD bottom-left (STAMINA / HEALTH bars at x 20–340, y 2360–2560).
+  `capture_viewport` has a `resolution` override, the clip capture does not. `start_pie` is in-viewport by definition;
+  `LevelEditorPlaySettings` is not exposed to Python (`unreal.LevelEditorPlaySettings` missing) — see Route A below.
+- Day 13 team-smoke building blocks reusable for shot 3 (`Saved/Generated/day13_probe_{noise1,walk1,duel}.py`):
+  `pre_pie` = `challenge.StartTag EnemyCamp` + slot delete; 1.0 s noise at (5800, 4200) `max_range 2000` (pulls
+  `Bandit_1` only), 1.5 s walker to (6500, 3600) for 3.5 s, 8.0 s duel (a 0.35 s step + `do_attack()` every 1.6 s, 5
+  swings max, the bandit dies within 12 s → `MarkDead` + ragdoll). Bandit roots by UAID tail `actor:1853479443`.
+- Shot 2 building blocks: `PS_Camp` (0, −4000, 200) yaw 90 faces the dummy at (0, −3750) 2.5 m ahead; a `do_attack()`
+  from the spawn hits it (Day 4/12 smokes: −25 per hit, stamina −10); four hits → `OnDeath` → since Day 13 the
+  controller-less dummy **ragdolls**. Day 4 clip note: yaw the camera ~30° off the dummy so it is not hidden behind
+  Manny (`set_control_rotation yaw 58`).
+- Day 12 note for the wrap: `StopAmbientMusic` silences the wind (no audio in the montage anyway); the campfire shot
+  content (`NPC_Ranger` walking at (−2700, −2650), `ConceptBoard` at (−3350, −2650) yaw 45, `Campfire` at (−3000,
+  −3000)) is the in-engine stand-in for the HUD shot in `LS_Wrap`.
+- Blender 5.x VSE API: `scene.sequence_editor_create()`, `se.strips.new_image(name, filepath, channel, frame_start,
+  fit_method='FILL'|'FIT'|'STRETCH'|'ORIGINAL')` + `strip.elements.append(basename)` for the rest of an image
+  sequence, `strip.frame_final_duration`, `strip.crop.min_x/max_x/min_y/max_y`, `strip.transform.offset_x/offset_y/
+  scale_x/scale_y`, `blend_type='ALPHA_OVER'`; output `image_settings.file_format='FFMPEG'`, `ffmpeg.format='MPEG4'`,
+  `codec='H264'`, `constant_rate_factor='HIGH'`, `audio_codec='NONE'`, `bpy.ops.render.render(animation=True)`;
+  self-check `bpy.data.movieclips.load(mp4).frame_duration / size / fps`.
+
+## Deliverables
+
+### A. Start protocol + pre-flight (`Saved/Generated/day14_launch_proof.json`)
+- `toolset.list` (2 persisted), `shovel_status`, `is_pie_active`, `list_dirty_packages`, `validate_map` →
+  `challenge_gamepass_set_status {day:14, status:"InProgress"}` → read-back.
+- Failing-job receipt for the claim ledger (Day 9 row): `sequencer.render_sequence {sequence_path:
+  "/Game/Challenge/Cinematics/LS_DoesNotExist", output_directory:"<project>/Saved/Renders/00_BadPath", 1920, 1080}` —
+  record whether it refuses synchronously or returns a job that ends `completed` + `isError` (`shovel_get_async_job`);
+  no side effects either way. → `day14_render_jobs.json` (all jobs of the day).
+- Cave light (the Day 8/12/14 carry-over): Python spawns two Movable `PointLight` actors, `Torch_CaveChamber` at
+  (13000, 14100, 330) and `Torch_CaveBend` at (12400, 13500, 250) (warm 2800 K-ish colour (255, 190, 120), intensity
+  ~6000 cd, attenuation 2500, cast shadows on, `bIsSpatiallyLoaded=false`, folder `Challenge/Cave`); proof =
+  `capture_viewport` from inside the chamber (editor camera at (12450, 13900, 200) looking at (13000, 14100, 150)) →
+  `day14_01_cave_lit.png` (must not be black: `capture_validity.mean_luma` recorded).
+- Cameras (Python `spawn_actor_from_class(CineCameraActor)` + label + `bIsSpatiallyLoaded=false`; framing chosen
+  first with `editor.move_camera` / `look_at` + `capture_viewport` — two candidates each, the winner recorded):
+  `Cam_Chase` ≈ (7400, 2300, 400) looking at (6300, 3700, 100) (yaw ≈ 128°, pitch ≈ −10°, 24 mm — the bandit runs at
+  Manny with the camp props in the background; alternative: the side view from (8000, 3800, 420) yaw 180);
+  `Cam_Campfire` ≈ (−3600, −3750, 260) looking at (−3000, −2850, 90) (the board, the ranger and the fire, 28 mm).
+  Sequences for `LS_Wrap`: `sequencer.create_sequence LS_Chase {duration:7.5, camera_name:"Cam_Chase"}` +
+  `add_camera_cut` at 0 (static); `create_sequence LS_Campfire {duration:7.5, camera_name:"Cam_Campfire"}` + a 2 m
+  push-in (`add_keyframe` at 0 and 7.5 after `mesh.move_actor`) + `add_camera_cut`. `save_packages`.
+
+### B. Shots 1 + 4 — MRP renders (`day14_render_jobs.json`)
+- `run_console_command "challenge.StartTag Camp"` → `render_sequence LS_ValleyOrbit {output_directory:
+  "<project>/Saved/Renders/01_Orbit", 1920, 1080}` → `async_job_id` → `shovel_get_async_job` every ~60 s until
+  `completed` (MRP runs its own PIE session — nothing else touches PIE meanwhile; docs are drafted in between) →
+  count the PNGs (expect 360), view frame 0 / 180 / 359 with the Read tool, record the wall time.
+- `challenge.StartTag EnemyCamp` (keeps Manny out of the cave frames; the crag cells sit inside the default WP loading
+  range from there) → `render_sequence LS_CaveFly` → `04_Cave` (expect 240 frames); view frames 0 / 135 / 239 — the
+  chamber frames must show rock, not black (the torch + Lumen through the mouth). If still dark: raise the torch
+  intensity ×3 and re-render (one retry, recorded).
+- Failure fallback for either render: `editor.capture_sequence_frames` is Niagara-only, so the fallback is
+  `open_sequence` + `set_playback_position` + `capture_viewport {resolution:[1920,1080]}` at 30 fps via a host-side
+  loop only if MRP is broken (recorded as a finding); expected not to be needed.
+
+### C. Shots 2 + 3 — PIE captures (`day14_clip_ability.json`, `day14_clip_chase.json`, reports `day14_clip_report_*.json`)
+**Frame geometry — Route A first, Route C as the fallback (decided by one 3 s probe clip):**
+- Route A (1920 × 1080 native frames): from Python `s = unreal.load_object(None,
+  "/Script/UnrealEd.Default__LevelEditorPlaySettings")` → `set_editor_property("new_window_width", 1920)`, `…height
+  1080` (read back). Run a 3 s `capture_pie_movement_clip` and read the frame size: if the harness honours a
+  new-window PIE the frames are 1920 × 1080 and the VSE uses them 1:1. (If `set_editor_property` refuses or the
+  frames stay 2620 × 2684 → Route C; the probe result is a finding either way.)
+- Route C (viewport-native frames, near-square): the VSE script takes each frame twice — the scene strip
+  `fit_method='FILL'` (a centred 16:9 crop: Manny's head to feet stay in frame; the HUD region is lost) plus, for the
+  HUD shot only, a second strip of the same files on channel 2 cropped to the HUD rectangle (source px x 0–420,
+  y 2330–2600) and placed bottom-left (`transform.offset`, `ALPHA_OVER`) at the same scale — the HUD reads as native.
+- Frame pacing (both routes): the game-clock cap is 20 fps, so the clips run on `clock:"wall"` with
+  `time_dilation:0.25` and `capture_interval:0.1333` wall s = 1/30 game s (30 game-fps at ≥ 7.5 ticks/s wall — the
+  10 MB native PNGs cost ~150 ms each; 1080p far less); `duration` and every `at_seconds` are wall seconds (game × 4);
+  `settle:true`, `settle_timeout 20`, `unthrottle:true`, `discard_first_frames:1`, `max_samples:5`. The frame count
+  over the wanted window is what the VSE uses (a 26–30 fps capture plays ≤ 13 % fast — accepted and recorded).
+  Check `determinism.dt` on the probe clip (the Day 9 333 ms case).
+- **Shot 2 — ability + HUD** (`marker CHALLENGE_DAY14A`, `include_ui:true`, `output_path Saved/Renders/02_Ability`,
+  9 game s = 36 wall s): `pre_pie` console `challenge.StartTag Camp` (+ slot delete); probes (game s → wall s ×4):
+  0.3 s `pc.set_control_rotation(Rotator(0, 58, 0))`; `do_attack()` at 1.5 / 3.0 / 4.5 / 6.0 s (each −25 → the
+  dummy ragdolls on the fourth, stamina 100 → 60 on the HUD); `sample_spec` `dummy_hp` (gas, root
+  `actor:BP_TrainingDummy`), `stamina` (player, gas); `expect` `dummy_hp eq 0 final`, `stamina lt 100 ever`;
+  `must_present` `melee sweep: 1 victim` ×4, `BP_TrainingDummy_C_… died`; `clean_log`.
+- **Shot 3 — chase** (`marker CHALLENGE_DAY14B`, `view_target_actor:"Cam_Chase"`, `include_ui:false`, `output_path
+  Saved/Renders/03_Chase`, 14 game s = 56 wall s): `pre_pie` = the Day 13 team-smoke stage (StartTag `EnemyCamp` +
+  slot delete); probes = `day13_probe_noise1` at 1.0 s, `day13_probe_walk1` at 1.5 s, `day13_probe_duel` at 7.5 s
+  (5 swings max; the bandit dies ≈ 11–12 s and ragdolls; the Day 13 state/`forgot` lines follow); samples `state1` /
+  `hp1` of `actor:1853479443`; `expect` `hp1 becomes_within 0 in 13 s`, `state1 eq Dead final`; `must_present`
+  `behaviour stopped (dead)`, `friendly skipped` absent is fine (one bandit); `must_absent` `BP_ChallengeCharacter_C_0
+  died` (Manny survives one bandit). The `view_target` block of the report proves `Cam_Chase` was the view.
+- Each clip: `capture_pie_movement_clip` → `poll_pie_smoke` until complete → `summarize_smoke.py` → the report file;
+  view 3 frames per clip with the Read tool; pick the 225-frame windows (shot 2 ≈ frames 30–255; shot 3 = the 7.5 s
+  ending ~1 s after the kill) and record them in `day14_montage.json`. A bad take (bandit never seen, uniform frames,
+  `captured_ok:false`) is re-run once after reading `determinism` + `capture_validity`; the second result stands.
+- Stills for the log: `day14_02_orbit_f180.png`, `day14_03_ability_kill.png` (the ragdolled dummy + HUD),
+  `day14_04_chase_kill.png`, `day14_05_cave_chamber.png` — copies of the chosen frames into `Saved/Screenshots/Challenge/`.
+
+### D. Montage (`Scripts/Blender/montage_vse.py`, `day14_montage.json`)
+- New kept script (the Day 12 folder convention; the brief's `Scripts/montage_blender.py` name is recorded as
+  renamed): runs under `blender.run_script` (globals) **or** `blender.exe -b -P … -- <json>` (argv fallback). Inputs:
+  `fps 30`, `size [1920,1080]`, `clips:[{name, dir, pattern, start, count, fit, hud:{crop, offset}?}]` (4 × 225
+  frames in order orbit → ability → chase → cave; frame windows from C), `out_path` (absolute
+  `Saved/Renders/Shovel_TwoWeeks_30s.mp4`), `contact_frames [1, 226, 451, 676, 900]`. Steps: fresh scene → VSE image
+  strips (`FILL`, HUD overlay strip when Route C) → H.264 MPEG-4, CRF high, no audio → render animation → copy the
+  mp4 into `output_dir` too → self-check by `bpy.data.movieclips.load` (frame_duration 900, size 1920 × 1080, fps 30)
+  → contact PNGs (`Shovel_TwoWeeks_30s_f####.png`, one render per contact frame with the mp4 loaded as a movie strip)
+  → `outputs {mp4, frames, size, fps, bytes, contact_pngs}`; `progress()` per clip.
+- Call: `blender.run_script {code:"exec(open(r'<project>/Scripts/Blender/montage_vse.py').read(), globals())",
+  inputs:{…}, clear_scene:true, timeout_s:900}` → `shovel_get_async_job` until complete (the editor stays free; a
+  `run_script` job record with `outputs` is the montage receipt). Verify: the mp4 exists (size), the five contact
+  PNGs viewed with the Read tool (orbit / HUD kill / chase / cave / last frame), the self-check numbers. Fallback:
+  the same script headless from Bash (`"…/blender.exe" -b -P Scripts/Blender/montage_vse.py -- <json>` → the
+  console output is the receipt).
+
+### E. `LS_Wrap` (in-engine master) + end protocol
+- `sequencer.create_sequence LS_Wrap {duration:30, path:/Game/Challenge/Cinematics}` → Python adds a
+  `MovieSceneCinematicShotTrack` with four shot sections: `LS_ValleyOrbit` 0–7.5 s, `LS_Campfire` 7.5–15,
+  `LS_Chase` 15–22.5, `LS_CaveFly` 22.5–30 (`add_section` → `set_sequence` → `set_start_frame_seconds` /
+  `set_end_frame_seconds`); fallback if the shot track fights back: `add_camera_cut` ×4 (`Cam_Orbit` 0, `Cam_Campfire`
+  7.5, `Cam_Chase` 15, `Cam_Cave` 22.5) — recorded which one landed. `get_info` → `save_packages`.
+- End: `list_dirty_packages` → `save_packages` → `validate_map` → `list_errored_blueprints` →
+  `challenge_gamepass_set_status {day:14, status:"Done"}` + `get_data_table_rows` (all 14 `Done`) + the slot read
+  (`DayStatus` = 14 × 2) → `open_sequence LS_Wrap` → `play` → ~3 s → `capture_viewport` → `day14_06_wrap_play.png`
+  (black is the Day 8 finding — recorded either way) → `stop` → `challenge.StartTag Camp` → `start_pie` → ~3 s →
+  `capture_viewport {include_hud:true}` → `day14_07_pie_camp_end.png`; **PIE stays running at `Camp`** (the real
+  playthrough is the user's).
+
+### F. Docs / memory
+- `Docs/challenge-game-pass.md`: board row 14 ✅ + date + proof summary (the mp4 path, the four job/session ids) and
+  a one-line "all 14 rows done" note under the board; protocol paragraph "**Montage** (Day 14)" (MRP through
+  `render_sequence`, the PIE-clip pacing rule, the frame-geometry route, the VSE script + `run_script` call, the
+  failing-job shape); Day 14 brief "Done" pointer; Day 14 log (deliverables, how it went, actions per namespace,
+  the render table — job id / frames / wall time / output dir, the clip tables — session id / frames / dt / window,
+  the montage table, `LS_Wrap`, clip notes = the calendar's post mapped to the four shots, findings / ToDos, the
+  carry-over roll-up); claim ledger rows 9 (failing job) and 14 filled; registry rows (cameras, lights, sequences,
+  `Scripts/Blender/montage_vse.py`, `Saved/Renders/`); the geography table's cine-camera row updated.
+- `Docs/challenge-game-pass-plan.md`: Day 14 brief "Done" pointer; append this section as "# Day 14 execution plan"
+  + "**Outcome (2026-09-27)**".
+- Memory: `challenge-game-pass-sessions.md` (Days 1–14 done — the calendar is complete; what a follow-up session
+  would pick up: the open ToDo roll-up, the Shovel bug reports, a Shipping build), `shovel-environment-quirks.md`
+  (Day 14 bullet: `render_sequence` facts, the clip-capture pacing / geometry facts, the VSE encode, the failing-job
+  shape), `MEMORY.md` hooks.
+
+## Steps (in order)
+0. Start protocol + the failing-job receipt (§A) → `day14_launch_proof.json`, `day14_render_jobs.json` (started).
+1. Cave torches + `Cam_Chase` / `Cam_Campfire` + `LS_Chase` / `LS_Campfire` (§A) → `day14_01_cave_lit.png`, save.
+2. Render `LS_ValleyOrbit` (§B) — while it runs: write `Scripts/Blender/montage_vse.py` and the two clip specs.
+3. Render `LS_CaveFly` (§B) — while it runs: the Day 14 log draft.
+4. The Route A/C probe clip, then shots 2 and 3 (§C) → frame windows → the four stills.
+5. `blender.run_script` montage (§D) → the mp4 + contact PNGs verified.
+6. `LS_Wrap` (§E first half) → save.
+7. End protocol (§E) → Day14 Done → `LS_Wrap` play → PIE at `Camp`.
+8. Docs + memory (§F); append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Verification (what "done" means)
+- `day14_render_jobs.json` holds three job records: the bad-path job (refused or `completed` + `isError`), the orbit
+  (360 PNGs in `Saved/Renders/01_Orbit`) and the cave (240 PNGs in `04_Cave`, chamber frames not black — viewed).
+- Two clip reports with `captured_ok:true`, ≥ 225 usable frames each in the chosen windows, the ability report with
+  `dummy_hp 0 final` and the ragdoll visible in a still, the chase report with `view_target` = `Cam_Chase`, `hp1 0`
+  and `state1 Dead` (viewed still of the ragdolled bandit).
+- `Saved/Renders/Shovel_TwoWeeks_30s.mp4`: 900 frames, 1920 × 1080, 30 fps, H.264, no audio — the Blender self-check
+  numbers + five contact frames viewed; the `run_script` job record.
+- `LS_Wrap` exists with four shots (or four cuts) and plays; `validate_map` clean; `DT_GamePass` all 14 `Done` and the
+  slot mirrored; PIE running at `Camp`; docs / plan / memory updated; no git commit.
+
+## Risks / fallbacks
+- **MRP inside the editor**: `render_sequence` starts its own PIE — never call `start_pie` / a clip capture while a
+  render job is `running`; if a job hangs (> 15 min, no new PNGs) record it, `stop_pie`, and fall back to the
+  `capture_viewport` loop for that shot (finding). The PIE executor spawns Manny at the StartTag PlayerStart — set
+  the tag per shot (Camp / EnemyCamp) so he is out of frame.
+- **Dark cave**: the torches are the fix; a second retry raises intensity; if the chamber stays black the cave clip
+  uses the outside/mouth frames (0–4.5 s) plus the lit-mouth approach, recorded as a finding.
+- **Clip geometry**: Route A may not apply (in-viewport harness) — Route C is fully under the script's control; the
+  HUD overlay rectangle is measured on the actual frames before the encode.
+- **Clip pacing**: if the capture yields < 20 fps game-time (heavy native PNGs), drop `time_dilation` to 0.125 and
+  double the wall interval; the report's `frames`/`dt` decide; never sample `player_pawn` across a death (Day 6/13).
+- **Blender worker**: `run_script` has no host Python; a bridge failure → the headless `-b -P` fallback from Bash (it
+  does not block the editor either). H.264 through Blender's ffmpeg is standard; if the container check fails the
+  script also writes a PNG contact sheet and the failure is recorded.
+- **`LS_Wrap` shot track**: Python `add_track(MovieSceneCinematicShotTrack)` is the documented API; the camera-cut
+  fallback keeps the end protocol intact.
+- **Scope**: no C++ changes; no landscape / foliage / AI edits; the two torches + two cameras + three sequences are
+  the only level/content additions; no `git add/commit`; `.md` only under `Docs/`; VRM4U never removed; `QUIT_EDITOR`
+  never through the console; the deny-listed GAS cue actions never called; `crash_restart_editor {force}` never
+  used; `execute_blender_code` (blocks the editor) not used — worker only.
+
+**Outcome (2026-09-27)** — the montage landed with these deviations from the plan: (1) `LS_CaveFly` as built (Day 8) rendered walls, not the cave — a new `LS_CaveApproach` was keyed from Python and rendered three times (35 mm → 16 mm) before it read; the cine cameras' default depth of field had to be disabled; (2) `capture_pie_movement_clip` never produced a frame (its watchdog ends every session at tick 1 — six attempts, `run_pie_smoke` fine), so Route A/C were moot and the clips came from a scripted plain PIE at 0.1× time with Python directors, a per-tick game-time log (the engine clamps a tick's delta to 0.4 s under the editor's background throttle) and `capture_viewport` frames pulled over the loopback `/mcp` endpoint; the editor window was resized from Python to make the viewport 1961×1080 because the `resolution` override stretches and the play settings are not reflected; (3) the ability clip needed two takes (the native 2620×2684 + HUD capture ran at 0.64/s), the chase two takes (the first window closed 0.1 s after the kill); (4) the Blender encode needed four `run_script` jobs — the `strips` collection, Blender 5's `media_type`, and the AgX view transform washing the frames out — the final mp4 matches the source frames' colour exactly; the two failing jobs closed the Day 9 ledger row; (5) `LS_Wrap` was built as a shot track but the level viewport does not follow its cuts on `play`. Delivered: `Saved/Renders/Shovel_TwoWeeks_30s.mp4` (900 frames / 30 s / 1920×1080 / 37.4 MB), the four render / capture folders with records, `Cam_Chase` / `Cam_Campfire` / the cave torches / four sequences saved, `DT_GamePass` all 14 rows Done, `validate_map` clean, PIE at `Camp`; the post's "crash fixed before the dialog closed" line has no clip (Day 5 was never filmed) — flagged in the clip notes.
