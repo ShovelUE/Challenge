@@ -35,6 +35,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Interaction")
 	FOnChallengeInteracted OnInteracted;
 
+	/** Day 13: the same moment as OnInteracted, as an overridable event (a parameterised dispatcher cannot be bound from MCP). */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Interaction")
+	void ReceiveInteracted(AActor* InstigatorActor);
+
 	virtual void Interact_Implementation(AActor* InstigatorActor) override;
 	virtual FText GetInteractPrompt_Implementation() override;
 };

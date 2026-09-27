@@ -75,6 +75,12 @@ bool UChallengeLandscapeTools::ForceLayersFullUpdate(ALandscapeProxy* Landscape)
 	{
 		return false;
 	}
+#if WITH_EDITOR
 	Parent->ForceLayersFullUpdate();
 	return true;
+#else
+	// Day 13: ALandscape::ForceLayersFullUpdate is editor-only; the game target (first built for the Day 13 package) has no body for it.
+	UE_LOG(LogChallenge, Warning, TEXT("ForceLayersFullUpdate is editor-only"));
+	return false;
+#endif
 }

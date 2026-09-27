@@ -1,6 +1,8 @@
 #include "Characters/ChallengeEnemyCharacter.h"
 
 #include "AI/ChallengeAIController.h"
+#include "AIController.h"
+#include "BrainComponent.h"
 #include "ChallengeGameplayTags.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GAS/ChallengeAbilitySystemComponent.h"
@@ -59,4 +61,27 @@ void AChallengeEnemyCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 	HomeLocation = GetActorLocation();
+}
+
+void AChallengeEnemyCharacter::OnDeath_Implementation()
+{
+	Super::OnDeath_Implementation();
+
+	if (AChallengeAIController* AI = Cast<AChallengeAIController>(GetController()))
+	{
+		AI->MarkDead();
+	}
+	else if (AAIController* PlainAI = Cast<AAIController>(GetController()))
+	{
+		if (UBrainComponent* Brain = PlainAI->GetBrainComponent())
+		{
+			Brain->StopLogic(TEXT("dead"));
+		}
+		PlainAI->StopMovement();
+	}
+
+	// Ragdoll. The engine's Ragdoll profile ignores Pawn and Visibility, so the body no longer blocks the player or traces.
+	USkeletalMeshComponent* Body = GetMesh();
+	Body->SetCollisionProfileName(TEXT("Ragdoll"));
+	Body->SetSimulatePhysics(true);
 }

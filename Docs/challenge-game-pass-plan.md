@@ -367,6 +367,7 @@ Honesty note for the copy: concept art is a real Blender render, the character i
 ### Day 13 — Thu 09-17 — polish, validation, packaged build
 `editor.validate_map`, `list_errored_blueprints`, `gas.validate_gas_setup`, `input.validate_input_mappings`, `ai.batch_validate_ai_assets`, `source.audit_module_dep_reality {module_name:"Challenge"}`, `pipeline.release_readiness`, re-run the Day 3/4/7/8/11 smoke sessions as a regression suite, `DefaultGame.ini +MapsToCook`, `mcp__shovel__build_package {configuration:"Development"}` → `build_status`, launch `Saved/StagedBuilds/Windows/Challenge.exe` via `Start-Process`. Update DT_GamePass statuses to match the board.
 **End**: PIE at `Camp`; packaged build hand-checked. **Record**: package task id, size, validator scores.
+**Done 2026-09-27** — see the Day 13 execution plan + Outcome at the end of this file and the Day 13 log in `challenge-game-pass.md` (the game target had never been built; the Mesh Partition sections were persisted first; `build_package` %s).
 
 ### Day 14 — Fri 09-18 — 30 s wrap montage
 1. Shot 1 valley orbit: `sequencer.render_sequence LS_ValleyOrbit {output_directory:"…/Saved/Renders/01_Orbit", resolution_x:1920, resolution_y:1080}` → poll async (serial with shot 4). Read `get_info.display_rate` first.
@@ -3081,3 +3082,277 @@ native → `day12_07`; PIE stays running with the theme playing and the ranger w
   Day 11 bandits untouched (9 km away, nothing at the campfire is a stimulus).
 
 **Outcome (2026-09-25)** — every deliverable landed, with these deviations: (1) the user relaunched the editor twice before the work started and the proxy needed the `/mcp` reconnect; (2) the concept scene's first take used the 8-bit preview PNG with a wrong height mapping and its `execute_blender_code` blocked the editor for two minutes — the final render came from the worker (`run_script`) with a 16-bit PNG written from the r16 and a Nishita sky; (3) `editor.import_texture` misnamed the texture twice, `AssetImportTask` did it; (4) the ranger's dispatcher binding could not be built (no CustomEvent parameters) — overlap trigger only; (5) `import_sound_from_bytes` (subagent) produced `SW_Chime1` next to the Python `SW_Chime`; (6) smoke A needed a second run after two probes shared a variable; (7) the walk clip collapsed the rig in PIE (root scale 100 from the FBX preset) — `FBX_SCALE_UNITS`, delete + re-import, which crashed the editor once (engine assertion on the rename) and was redone after a detached relaunch; (8) the `Body` yaw had to be set on the placed instance. Smokes A 8/8 and B 5/5, regressions Day 5 8/8 and Day 11 17/17 (log pattern index-brittle).
+
+# Day 13 execution plan (session 2026-09-26, after Day 12)
+
+> The full 14-day master plan (briefs + the Day 2–12 execution plans) lives in `Docs/challenge-game-pass-plan.md`.
+> This file holds only the current day. After approval this section is appended to the Docs copy (step 9).
+
+## Context
+
+Day 13 is the calendar's **Thu 09-17 — objections, answered before they're asked** (no media: closed source, no
+token metering, 7-day trial, "phones home only to check the licence", reply: "runs as a local HTTP server on
+loopback — your project, source and prompts never leave your machine"). The board's build goal: **validators, the
+regression smoke suite, a packaged Windows build**; end in PIE at `Camp`. The master plan adds: `+MapsToCook`,
+`build_package Development` → run the staged exe, `DT_GamePass` statuses match the board, record the package task
+id / size / validator scores. The Day 11/12 carry-overs name the C++ polish for today (`PerformMeleeSweep` team
+filter, a dead bandit's tree keeps flipping Chase / Melee, `bCanSeePlayer` stays true after the target actor is
+destroyed) and the Day 8 pre-flight (**Build Mesh Partition** before packaging — the three terrains' compiled
+sections exist only per PIE session). The suite is the Day 2–12 smokes with the maintenance the notes ask for
+(Day 11 controller index, Day 9 wander window, Day 10 B aggro warn).
+
+**Session-start facts (verified 2026-09-26 15:30–16:10 local, read-only)**
+- Editor pid 2920, launched 15:25 local by the user; `/health` ok; Shovel **0.32.0 dev** (self-updated since Day 12's
+  0.31.0: 1768 actions / 35 namespaces — blueprint 131, animation 206, import 19, editor 76, mesh 212, ai 230; record
+  the delta), licence valid to 2026-10-15 (`last_check_utc 2026-09-25T13:09:39Z`), PIE off, 0 dirty packages, the two
+  persisted toolsets loaded (launch proof #3), `L_Valley` open, no shader batch in the log (warm DDC).
+- `DT_GamePass`: Day01–12 `Done`, Day13/14 `Locked` (matches the board). Save slot `ChallengeSlot.sav` from 19:54 Day 12.
+- `MeshPartition.ReportSectionStatus` (via `run_console_command`): `CragTerrain`, `ShelfTerrain`, `ScreeTerrain` — every
+  variant (`Common_GameplayData`, `HighEndPlatform_RenderData`, `LowEndPlatform_RenderData`) **Missing**, 0 compiled
+  sections. The engine's Build-menu path (`WorldPartitionMeshPartitionBuilder.cpp:571`) spawns
+  `UnrealEditor-Cmd "<uproject>" <map> -run=WorldPartitionBuilderCommandlet -AllowCommandletRendering
+  -Builder=WorldPartitionMeshPartitionBuilder -ReuseMode=<ForceRebuild|ByModifierHash|ByPackageHash|ValidateHashes>
+  -log=WPMeshPartitionBuilderLog.txt -SCCProvider=<name>` and reloads the world package afterwards — so the commandlet
+  is the supported route; run it with the editor closed (the C++ cycle closes it anyway) and let the relaunch reload.
+- Packaging state: the game target `Challenge` (Type Game, V7, 5.8 include order) has **never been built**
+  (`Binaries/Win64` holds only `UnrealEditor-Challenge.dll`); no `Saved/StagedBuilds`, no `Saved/Cooked`;
+  `Config/DefaultGame.ini` has no `[/Script/UnrealEd.ProjectPackagingSettings]` section; `GameDefaultMap` =
+  `L_Valley`; toolchain = VS 2026 Community (MSVC 14.50.35726) + Windows SDK 10.0.28000 (built the editor target on
+  Day 9); `RunUAT.bat`, `UnrealEditor-Cmd.exe`, `UnrealPak.exe` present; 122 GB free on C:. UAT logs land in
+  `%APPDATA%/Unreal Engine/AutomationTool/Logs/C+Program+Files+Epic+Games+UE_5.8/`.
+- Runtime plugin modules in the package: VRM4U's `VRM4U`, `VRM4ULoader`, `VRM4UCapture`, `VRM4URender` (Runtime;
+  `VRM4UCaptureEditor`/`VRM4UImporter` UncookedOnly, `VRM4UEditor`/`VRM4UMisc` Editor), Shovel's `MonolithAudioRuntime`
+  (Runtime; deps Core/CoreUObject/Engine/AIModule), `MeshPartition` / `MeshPartitionCompute`, `GameplayAbilities` — all
+  **precompiled for `UnrealGame` Development/Shipping** (`<plugin>/Intermediate/Build/Win64/x64/UnrealGame/…/<Module>.precompiled`;
+  the engine is an Installed build), so the game target only compiles the `Challenge` module and links the rest.
+  `Editor/ChallengeLandscapeTools.cpp` has `#else` stubs for non-editor builds; `Landscape` is a runtime module. The cook
+  does NOT build Mesh Partition sections (`MeshPartition.cpp` is almost entirely `WITH_EDITOR`; `ACompiledSection::
+  NeedsLoadForTargetPlatform` only filters variants) — the commandlet step is genuinely required. GAS globals are
+  initialised by `ChallengeGameInstance` (`InitGlobalData`), `bUseIoStore` is on by default (asset data in `.utoc/.ucas`).
+- `-ExecCmds` is queued as deferred commands (`UnrealEngine.cpp:2552`) — too late for the first spawn. The packaged
+  exe is started with `-ini:Engine:[ConsoleVariables]:challenge.StartTag=Camp` instead: the override lands in the
+  loaded ini hierarchy (`ConfigCacheIni.cpp:1716`), `FEngineLoop::PreInit` applies `[ConsoleVariables]`
+  (`LaunchEngineLoop.cpp:2878` → `ApplyCVarSettingsFromIni`, `ConfigCacheIni.cpp:6969`), an unknown key becomes a dummy
+  CVar flagged `ECVF_Unregistered|ECVF_CreatedFromIni` (`ConfigUtilities.cpp:419`, log `CVar [[challenge.StartTag:Camp]]
+  deferred - dummy variable created`), and when the game module registers the real one (`LoadStartupModules`, before
+  `GEngine->Start()`) `AddConsoleObject` copies the value across (`ConsoleManager.cpp:3323`) — so it is set long before
+  `InitGame` / `ChoosePlayerStart`. Proof lines in the game log: the `deferred - dummy variable created` line and
+  `challenge.StartTag=Camp -> spawning at PS_Camp`.
+- Loopback proof for the calendar's reply: `netstat -ano` → `TCP 127.0.0.1:9417 LISTENING 2920` (bound to loopback
+  only); a direct HTTP `tools/call` answers but carries `_monolith_warning: "Call Shovel through its MCP server (the
+  stdio shovel_proxy), not this HTTP port directly"` — so the suite is driven through the proxy, not curl.
+- `challenge_gamepass_set_status` pads a missing / short slot `DayStatus` from the table (all 14 rows) — the Day 6
+  smoke A deletes the slot in `pre_pie`, so the Day 6 pair runs LAST in the suite and the Day 13 Done flip restores
+  the array; the Day 10 smoke A (`CHALLENGE_SLOT len=14 day10=2`) runs before it.
+- `BP_Ranger` EventGraph node ids (for the E-replay wiring): `K2Node_VariableGet_1` (Get VoiceLine),
+  `K2Node_CallFunction_1` (GetActorLocation), `K2Node_CallFunction_2` (PlaySoundAtLocation), `K2Node_CallFunction_3`
+  (PrintString). `BP_TrainingDummy` (`/Game/Challenge/Characters/Enemies/BP_TrainingDummy`) is a
+  `ChallengeEnemyCharacter` (TeamId 2); the player implements no team interface (`NoTeam`, hostile to everyone).
+- Schemas verified: `pipeline.release_readiness {target_release?}` (composes `shovel_status`, `decision.list_stale`,
+  `risk.get_release_window_hotspots`, `risk.list_conditional_gates`, `source.audit_module_dep_reality`; risk mining is
+  live: 67 churn rows, 483 co-change pairs); `editor.validate_map {map?, force_reload}` → `{pie_ready, compile_clean,
+  blueprint_errors, nav_built, nav_tiles, player_starts, game_mode, warnings}`; `list_errored_blueprints {}` (loaded
+  Blueprints only → Python-load `/Game/Challenge` first); `gas.validate_gas_setup {}` (score 0–10);
+  `input.validate_input_mappings {path?, context_paths?}`; `ai.batch_validate_ai_assets {path_filter?, asset_paths?}`;
+  `source.audit_module_dep_reality {scan_root?, limit, cursor}`; `build_package {configuration, platform, output_dir,
+  skip_cook_if_possible, extra_args, skip_toolchain_check}` (proxy UAT `-build -cook -stage -package -archive`, async
+  `task_id` → `build_status`); `editor.package_project {platform, configuration, output_dir, skip_cook_if_possible}`
+  (in-editor UAT, `async_job_id`) as the fallback; `run_pie_smoke` takes the spec fields directly as params.
+
+## Deliverables
+
+### A. Start protocol + validators (`Saved/Generated/day13_launch_proof.json`, `day13_validators.json`)
+- Launch proof #3 (`toolset.list` 2 persisted, `shovel_status` 0.32.0, the version delta vs Day 12, `dialogs:[]`).
+- `challenge_gamepass_set_status {day:13, status:"InProgress"}` → read-back.
+- Validators, each recorded verbatim (score / counts / warnings): `editor.validate_map` (nav 1197 tiles expected),
+  Python `EditorAssetLibrary.list_assets('/Game/Challenge', recursive)` → `load_asset` every Blueprint / WBP / BT /
+  GA / GE → `editor.list_errored_blueprints`, `gas.validate_gas_setup`, `input.validate_input_mappings {path:"/Game/Challenge"}`,
+  `ai.batch_validate_ai_assets {path_filter:"/Game/Challenge/AI"}` (the `AIC_Bandit` "No AIPerceptionComponent" row
+  is the known Day 11 false positive), `source.audit_module_dep_reality {scan_root:"<project>/Source"}`,
+  `pipeline.release_readiness {target_release:"day13"}`, `mesh.validate_game_ready` if its schema is cheap
+  (discover first; skip otherwise), `project.get_stats`.
+- `day13_objections_proof.json`: the calendar's four objections + the reply, each with what this machine shows —
+  loopback bind (`netstat`), licence fields (`shovel_status.license`: state / expires / last check — the only
+  outbound check), no metering (no provider keys in `Config/`, `Saved/Config/`), closed source (the Marketplace plugin
+  ships `Binaries/` + `Source/` on this dev build — say so plainly). Facts only; the post's copy stays the calendar's.
+
+### B. Regression suite — 14 runs on the fresh instance, BEFORE any change (`day13_suite.json`)
+Spec maintenance first (edits in `Saved/Generated/`, recorded as findings):
+- `day11_smoke.json`: `must_present` `AIC_Bandit_C_0 sees BP_ChallengeCharacter` → `sees BP_ChallengeCharacter` (index-agnostic).
+- `day9_smoke.json`: `duration` 16 → 22, `sees_within_10s` seconds 10 → 16, `chase_within_12s` 12 → 18, the 14.5 s
+  state probe → 20.5 s (the probe bandit's random wander; Day 11 ToDo 9).
+- `day10_smoke_enemycamp.json`: `player_unhurt` gets `severity:"warn"` (Bandit_1 may aggro the walker; Day 11 ToDo 10).
+Run order (Camp first as the warm-up, the slot-resetting Day 6 pair last): `day2_smoke_regression` → `day3_smoke_regression`
+→ `day4_smoke` → `day12_smoke_hit` → `day5_smoke` → `day12_smoke_campfire` → `day7_smoke` → `day8_smoke` → `day9_smoke`
+→ `day10_smoke_camp` → `day10_smoke_enemycamp` → `day11_smoke` → `day6_smoke_A` → `day6_smoke_B`. Each: `run_pie_smoke`
+(the file's JSON as params) → `poll_pie_smoke` until `complete` → `summarize_smoke.py` → `day13_suite_report_<spec>_<session>.json`.
+A failing run is re-run once after reading `determinism` + the failed expectation; a second failure is recorded as a
+regression (not re-tuned away) unless the cause is the spec. `Saved/Generated/day13_suite_summary.py` collates the
+reports into `day13_suite.json` + the markdown table for the log (spec, session, ok, expectations n/n, log_ok, samples,
+settle, notes).
+
+### C. C++ polish (one batch, then ONE editor cycle that also builds the game target and the Mesh Partition sections)
+- `Characters/ChallengeCharacterBase.cpp` `PerformMeleeSweep`: team filter — `FGenericTeamId::GetTeamIdentifier(this)`
+  vs `GetTeamIdentifier(Victim)`; a victim on the attacker's own **valid** team is skipped (bandit ↔ bandit; the
+  team-less player still hits the dummy / bandits, bandits still hit the player); the log line keeps its prefix
+  (`%s melee sweep: %d victim(s)`, the smokes match `melee sweep: 1 victim`) and appends `, %d friendly skipped`.
+  Header comment updated. Include `GenericTeamAgentInterface.h`.
+- `AI/ChallengeAIController.{h,cpp}`: `ValidateTarget()` (private, file end) on a 0.5 s looping timer started in
+  `OnPossess` — when `TargetActor` is invalid / pending kill / a dead `AChallengeCharacterBase`, `ClearTarget()`
+  (clears `TargetActor` + `bCanSeePlayer`, logs `%s forgot %s (gone|dead)`); the timer cleared in `OnUnPossess()`;
+  every blackboard write null-guards `GetBlackboardComponent()` (it survives a brain stop but is checked anyway).
+  New public `MarkDead()`: stops the brain (`GetBrainComponent()->StopLogic(TEXT("dead"))` — a Safe stop, nothing
+  restarts the tree; `StopMovement()`, `ClearFocus(EAIFocusPriority::Gameplay)`, `ClearTarget()`, the validity timer
+  cleared) and writes the `State` key = `Dead` with the setter matching `BB_Bandit`'s key type (read with
+  `ai.get_blackboard` before writing the code — Name vs String), log `%s: behaviour stopped (dead)`.
+- `Characters/ChallengeEnemyCharacter.{h,cpp}`: `OnDeath_Implementation` override — `Super`, then the controller's
+  `MarkDead()` when it is an `AChallengeAIController` (plain `AAIController`: `StopLogic` + `StopMovement`), ragdoll
+  the mesh (`SetCollisionProfileName("Ragdoll")` — the engine profile ignores Pawn + Visibility, so the body no longer
+  blocks the player or traces; `SetSimulatePhysics(true)`).
+- `Interaction/ChallengeInteractableActor.{h,cpp}`: `UFUNCTION(BlueprintImplementableEvent) void
+  ReceiveInteracted(AActor* InstigatorActor)` called from `Interact_Implementation` after the dispatcher broadcast —
+  the E press reaches Blueprints without binding the parameterised dispatcher (Day 12 ToDo 8/11). `BP_Ranger` gets
+  the replay after the relaunch: `add_event_node ReceiveInteracted` → `add_node CallFunction PlaySoundAtLocation
+  (GameplayStatics)` ← `K2Node_VariableGet_1.VoiceLine`, `K2Node_CallFunction_1.ReturnValue` → `add_node PrintString`
+  "CHALLENGE_VOICE replay (E)" → `compile_blueprint` → `save_asset`.
+- `source.lint_header` ×3, `verify_symbols` on the new methods, `suggest_build_cs_deps` (no new deps expected).
+- **The cycle**: `stop_pie` → `save_packages` clean → Python `unreal.SystemLibrary.quit_editor()` → wait for
+  `LogExit: Editor shut down`, then up to 60 s for the process to exit (`Stop-Process` only if it lingers — Day 9) →
+  `Engine\Build\BatchFiles\Build.bat ChallengeEditor Win64 Development -Project="<uproject>" -WaitMutex` (foreground,
+  `Result: Succeeded`) → in parallel, both in the background with logs under `Saved/Generated/day13_*.log`:
+  (a) `Build.bat Challenge Win64 Development -Project=… -WaitMutex` (the game target: pre-validates the package
+  compile incl. VRM4U's four runtime modules + `MonolithAudioRuntime`; UBT reuses it during packaging) and
+  (b) the Mesh Partition commandlet `UnrealEditor-Cmd.exe "<uproject>" /Game/Challenge/Maps/L_Valley
+  -run=WorldPartitionBuilderCommandlet -AllowCommandletRendering -Builder=WorldPartitionMeshPartitionBuilder
+  -ReuseMode=ByPackageHash -SCCProvider=None -log=WPMeshPartitionBuilderLog.txt -unattended` (`-AllowCommandletRendering`
+  is not required — the builder overrides `RequiresCommandletRendering()` to false — kept because the Build menu passes
+  it; `-SCCProvider=None` is a valid provider; poll `Saved/Logs/WPMeshPartitionBuilderLog.txt` for one
+  `LogMegaMeshEditor: -- <guid> Build Mesh Partition <name> (3 Variants, 0 Existing Compiled Sections` line per terrain
+  and the `[i / N]` progress; it saves the `ACompiledSection` actors as OFPA packages under
+  `Content/__ExternalActors__/Challenge/Maps/L_Valley/` plus the `AMeshPartitionDataLayerContainer` package (and maybe
+  `WorldDataLayers`) — count the new files before / after; budget 15 min, the WP load precedes the first build line)
+  → relaunch detached (`Start-Process UnrealEditor.exe "<uproject>"`) → `/health`, licence `valid`, ToolSearch reload,
+  `toolset.list` → `MeshPartition.ReportSectionStatus` → every variant **UpToDate** → `source.trigger_project_reindex`
+  → `day13_cpp_cycle.json` (UBT times / action counts, the commandlet's section counts, the section status before / after).
+  Fallbacks: the game target fails in VRM4U → read the error; if it is inside VRM4U, restrict the plugin entry in
+  `Challenge.uproject` to `"TargetAllowList":["Editor"]` (the plugin stays enabled — never removed) and flag it in the
+  log + reply; the commandlet fails → `-ReuseMode=ForceRebuild` once, then keep the PIE-per-session behaviour and
+  record that the packaged crag is untested (Day 14 note).
+
+### D. Post-cycle verification
+- `validate_map` → `list_errored_blueprints`; a plain PIE at `EnemyCamp` (warm-up + `list_dirty_packages` after
+  `stop_pie`: with persisted sections the ~6 ghost packages per session should be gone — record either way).
+- `BP_Ranger` replay wiring (above) → save.
+- Re-runs on the new code: `day11_smoke`, `day9_smoke`, `day12_smoke_campfire` (a second `CHALLENGE_VOICE` on E),
+  `day12_smoke_hit`, `day8_smoke` (the cave on persisted sections), `day4_smoke`.
+- **Day 13 smoke** `day13_smoke_team.json` (marker `CHALLENGE_DAY13`, 30 s, `StartTag EnemyCamp`, `settle_timeout 20`,
+  `pre_pie.python` deletes `ChallengeSlot` so the respawn is deterministic — `RespawnPlayer` falls back to
+  `ChoosePlayerStart`, which honours `challenge.StartTag=EnemyCamp`, so Manny respawns beside the mob): samples
+  `state1` / `sees1` / `hp1` (Bandit_1 by its Day 11 UAID tail root), `state2` / `sees2` (Bandit_2), `player_hp` (gas),
+  `respawns` (game_mode `RespawnCount`); probes: 1.0 s Python noise `max_range 2000` at the Day 11 spot (pulls Bandit_1
+  only), 5–9 s the Day 11 duel (`do_attack()` ×4 as Bandit_1 closes → it dies), 11.5 s `apply_health(35 − hp)` (Manny
+  to 35 HP so two bandits kill him in ~6 s), 12.0 s noise `max_range 6000` (Bandit_2 + Bandit_3 mob Manny → he dies →
+  respawn), 29.0 s state line. `must_present`: `melee sweep: 1 victim`, `friendly skipped`, `behaviour stopped (dead)`,
+  `forgot`, `Respawned`; `must_absent`: `3 victim(s)` (a `2 victim(s)` line is legitimate — the team-less player's own
+  sweep can catch two bandits; the filter is proven by `friendly skipped`). `expect`: `bandit1_dies` hp1 becomes_within
+  0 in 12 s · `dead_state` state1 becomes_within `Dead` in 12 s · `dead_tree_silent` state1 eq `Dead` always, window
+  13–30 s · `mob_hits` player_hp lt 100 ever · `no_respawn_before_mob` respawns eq 0 always, window 0–12 · `respawned_once`
+  respawns eq 1 final · `sees2_drops` sees2 `falling_edges` value 1, `severity:"warn"` (the op's exact semantics are
+  undocumented — a refused shape costs one call, not a run; no `sees2_final`, a re-acquire after the respawn is
+  legitimate) · `clean_log`. Tune ranges on the live run; keep every report.
+- Screenshots: `day13_01_pie_mob.png` (three bandits, the HUD dropping, native + HUD), `day13_02_pie_ragdoll.png`.
+
+### E. Package (`day13_package.json`)
+- `Config/DefaultGame.ini` += `[/Script/UnrealEd.ProjectPackagingSettings]` with `BuildConfiguration=PPBC_Development`
+  and `+MapsToCook=(FilePath="/Game/Challenge/Maps/L_Valley")` (Bash; the `config` namespace is read-only).
+- `build_package {configuration:"Development"}` → `task_id` → `build_status` every few minutes. The Day 5 wrapper bug
+  (`.rc` never written → `failed` after ~10 min) may hit this task too: the truth is the UAT `Log.txt` (`BUILD SUCCESSFUL`
+  / `AutomationTool exiting with ExitCode=0`), `tasklist` (`AutomationTool`, `UnrealEditor-Cmd` cooking) and
+  `Saved/StagedBuilds/Windows/Challenge.exe`. Fallback if the proxy refuses (toolchain preflight / lock): `editor.package_project
+  {configuration:"Development"}` (async job); last resort `RunUAT.bat BuildCookRun -project=… -platform=Win64
+  -clientconfig=Development -build -cook -stage -package -archive -archivedirectory=… -pak -unattended -utf8output`
+  from a background Bash. Docs are written while the cook runs.
+- Record: task id, wall time per phase (UBT / cook / stage / pak), archive size (`du -sh`), the file list, and the
+  "what was cooked" oracle = `Saved/Cooked/Windows/Challenge/Content/**` (greps: `L_Valley`, `SK_Ranger`,
+  `MS_ThemeValley`, `BT_Bandit`, `MPD_Crag`, the `__ExternalActors__` compiled sections; NO `ShovelToolsets` / `Python`);
+  `UnrealPak.exe <.pak> -List` shows only the loose files under IoStore (try `-List` on the `.utoc`, record either way);
+  cook warnings count (`LogCook: Warning`), the cooked WP cells.
+- `Scripts/run_packaged.ps1` (kept dev tool): `Start-Process Saved/StagedBuilds/Windows/Challenge.exe -ArgumentList
+  '-windowed -ResX=1280 -ResY=720 -log -ini:Engine:[ConsoleVariables]:challenge.StartTag=Camp' -PassThru` → 45 s →
+  GDI screen capture (`System.Windows.Forms` / `System.Drawing`, tested: pwsh 7.6.6, 4384×3172) →
+  `Saved/Screenshots/Challenge/day13_03_packaged_camp.png` → optional `AppActivate` + `SendKeys "{TAB}"` → 3 s →
+  `day13_04_packaged_board.png` (focus on an RDP session may fail silently — the board proof is the log line, the
+  second capture is a bonus) → `Stop-Process` → copy `Saved/StagedBuilds/Windows/Challenge/Saved/Logs/Challenge.log` →
+  `Saved/Generated/day13_packaged_run.log`. Checks: `LoadMap … L_Valley`, `CVar [[challenge.StartTag:Camp]] deferred`,
+  `challenge.StartTag=Camp -> spawning at PS_Camp`, `ChallengeAIController … possessed BP_Bandit` ×3, `GamePassBoard
+  built: 14 rows` (if Tab landed), `MonolithAudioRuntime` loaded, no `Failed to load` / `LogStreaming: Error` /
+  `MeshPartition` errors, the crag sections loaded; the HUD visible in the capture.
+
+### F. End protocol
+`list_dirty_packages` → `save_packages` → `validate_map` → `list_errored_blueprints` → `challenge_gamepass_set_status
+{day:13, status:"Done"}` + `get_data_table_rows` + Python slot read (`DayStatus` = 12×2, 2, 0) → `challenge.StartTag Camp`
+→ `start_pie` → ~3 s → `capture_viewport {include_hud:true}` → `day13_05_pie_camp_end.png`; PIE stays running at `Camp`.
+
+### G. Docs / memory
+- `Docs/challenge-game-pass.md`: board row 13 ✅ + date + the proof summary; protocol paragraph "**Validation +
+  packaging** (Day 13)" (the suite order + slot rule, the Mesh Partition commandlet line, the game-target pre-build,
+  the `build_status` truth sources, the `-ini:` launch line, `run_packaged.ps1`); Day 13 brief "Done" pointer; "Since
+  Day 13" notes for Day 14 (the packaged exe + launch line for filming, persisted sections for `LS_CaveFly`, the
+  ragdoll death for the chase shot, `day13_smoke_team.json` in the suite); Day 13 log (deliverables, validators table,
+  the suite table, C++ polish, the cycle, package table, the packaged run, actions per namespace, findings / ToDos);
+  claim-ledger row 13; registry rows; the Day 11 ToDo 8 / Day 8 packaging ToDo closed.
+- `Docs/challenge-game-pass-plan.md`: Day 13 brief pointer; append this section as "# Day 13 execution plan" + Outcome.
+- Memory: `challenge-game-pass-sessions.md` (Day 13 done; next Day 14 = the montage; what Day 13 left: the package,
+  the launch line, persisted sections, the suite), `shovel-environment-quirks.md` (0.32.0 findings: `build_package`
+  status behaviour, direct-HTTP warning, the commandlet route, anything new), `MEMORY.md` hooks.
+
+## Steps (in order)
+0. Start protocol (§A first half) → `day13_launch_proof.json`.
+1. Validators (§A) → `day13_validators.json`, `day13_objections_proof.json`.
+2. Spec maintenance + the 14-run suite (§B) → `day13_suite.json`.
+3. C++ batch + lint (§C) → the cycle (quit → UBT editor → UBT game ‖ Mesh Partition commandlet → relaunch → status) →
+   `day13_cpp_cycle.json`.
+4. Post-cycle checks, the ranger replay wiring, the re-runs, the Day 13 smoke (§D).
+5. `DefaultGame.ini` + `build_package` (§E) — while it cooks: the Day 13 log draft, the memory drafts.
+6. The packaged run (§E) → screenshots + `day13_packaged_run.log` → `day13_package.json`.
+7. End protocol (§F).
+8. Docs + memory (§G); append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Verification (what "done" means)
+- Launch proof recorded; validators recorded with their scores (`validate_map pie_ready`, GAS score, 0 errored
+  Blueprints after loading `/Game/Challenge`, input mappings clean, AI validators = the one known false positive,
+  `audit_module_dep_reality` 0 real misses, `release_readiness` envelope).
+- Suite: 14 reports, each `ok:true` (or a documented regression with a re-run); the three spec edits recorded.
+- C++: UBT `Result: Succeeded` for `ChallengeEditor` AND `Challenge` (game); `ReportSectionStatus` UpToDate for the
+  three terrains; the re-runs green; the Day 13 smoke proves `friendly skipped`, a silent dead tree and the dropped
+  sight after the respawn; the ranger replays the line on E.
+- Package: `Saved/StagedBuilds/Windows/Challenge.exe` + containers; the container list has the level, the generated
+  assets and the compiled sections and no `ShovelToolsets`; the packaged game boots to `L_Valley` at `PS_Camp` with the
+  HUD (capture) and a clean log; sizes / times / task id in `day13_package.json`.
+- `validate_map` clean; `DT_GamePass` Day13 = Done and the slot `DayStatus` restored; PIE running at `Camp`;
+  docs / plan / memory updated; no git commit.
+
+## Risks / fallbacks
+- **The proxy drops** during the quit / relaunch (expected — editor-down mode): reconnects on its own or via `/mcp`;
+  everything editor-side waits for `/health` + licence `valid`; the UBT / commandlet / UAT steps run from Bash.
+- **The quit lingers** (Day 9): `Stop-Process` after `LogExit`; never `taskkill` a live editor.
+- **Game-target compile** breaks in our code (editor-only include unguarded) → fix + rebuild; a link failure in a
+  precompiled plugin module (VRM4U / `MonolithAudioRuntime`, unlikely — both ship `UnrealGame` precompiled objects) →
+  read the error; VRM4U → the `TargetAllowList` fallback above, flagged; `MonolithAudioRuntime` → a Shovel finding,
+  package without it only if the user decides (stop and report).
+- **Ghost packages**: the post-cycle "no ghost dirty packages after PIE" check only means something if all three
+  variants of all three terrains report UpToDate — a partial build leaves PIE creating the rest.
+- **The commandlet** needs the GPU (`-AllowCommandletRendering`; the editor renders on this RDP session, so should it);
+  it could take long on the crag's booleans — 15 min budget, log tail polled.
+- **`build_package` status lies** (wrapper bug) → the UAT log is the oracle; a real failure → `errors[]` / the cook log;
+  the cook may take 20–40 min on first run (shaders for SM6 + the WP cells) — budgeted.
+- **Save slot** semantics: the Day 6 pair resets it; the Done flip pads it; the Day 10 A expectation is honoured by
+  order.
+- **The packaged spawn tag**: if `-ini:` does not reach the CVar, the log tells (`matched no PlayerStart` absent and
+  no `spawning at` line) → record and accept the default PlayerStart for the capture (the checkpoint / URL option
+  becomes a Day 14 ToDo).
+- **Scope**: no new content beyond the ranger replay; no landscape / foliage / terrain edits; no `git add/commit`;
+  `.md` only under `Docs/`; VRM4U never removed from the `.uproject`; `QUIT_EDITOR` never through the console;
+  the deny-listed GAS cue actions never called; `crash_restart_editor {force}` never used.
+
+**Outcome (2026-09-27)** — every deliverable landed, with these deviations: (1) two suite specs needed fixes before they were green (the Day 2 walker into the Day 4 dummy, the Day 9 HP floor after the lengthening — later a warning) and the Day 13 team smoke needed a second C++ pass (a dead bandit's perception kept writing `bCanSeePlayer`) plus two spec fixes (no `player_pawn` sample across a respawn, a probe typo); (2) the game target had never been built — `ALandscape::ForceLayersFullUpdate` needed a `WITH_EDITOR` guard and two C4458 shadowing errors were fixed; (3) the Mesh Partition commandlet took four launches (Git Bash path conversion, a PowerShell token problem) and 23 s to build; (4) `build_package` needed four calls: the default archive dir deletes the staged exe, the default layout is a Zen store, `-pak -iostore` gave the self-contained 1.3 GB archive, a fourth run after resaving `M_Valley` / `BP_Campfire`; (5) the packaged launcher had to learn that the archive-root exe is a bootstrap; (6) `search_logs` alternation and `verify_symbols` on private methods did not work (known). The suite ended 14 + 1 specs green on the final code (the Day 9 floor recorded as a warning), the package boots at the camp and at the cave, `validate_map` clean, Day13 Done, PIE at `Camp`.

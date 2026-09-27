@@ -62,17 +62,21 @@ All take `input`: mesh file(s) **or** UE asset path(s) `/Game/...` (exported to 
 ### mcp-for-blender parity — GUI session (34)
 Same names/params as upstream MCP tools. Screenshot/previews return `filepath` PNG (not inline image) → open file to look.
 - Scene: `get_addon_status`, `get_scene_info`, `get_object_info {object_name}`, `get_world_state_snapshot`, `get_viewport_screenshot {max_size}`, `export_scene {filepath, format glb|fbx, object_names?, selection_only?, apply_modifiers?}`, `open_blend {filepath}`, `save_blend {filepath?}`, `disable_telemetry` (no-op)
-- Code/API: `execute_blender_code {code, timeout_s?}`, `describe_node_type {bl_idname, property_overrides?}`, `bpy_api_lookup {query}`
+- Code/API: `execute_blender_code {code, timeout_s?}` (async → `job_id`), `describe_node_type {bl_idname, property_overrides?}`, `bpy_api_lookup {query}`
 - Poly Haven: `get_polyhaven_status`, `get_polyhaven_categories {asset_type}`, `search_polyhaven_assets {query?, asset_type, category?, attributes?, min_size_m?, limit}`, `get_polyhaven_asset_preview {asset_id}`, `download_polyhaven_asset {asset_id, asset_type hdris|textures|models, resolution, file_format?}` (async), `set_texture {object_name, texture_id}` (async)
 - Sketchfab (key = Asset Import → Sketchfab API Token): `get_sketchfab_status`, `search_sketchfab_models {query, categories?, count, downloadable}`, `get_sketchfab_model_preview {uid}`, `download_sketchfab_model {uid, target_size m}` (async)
 - Poly Pizza (key: Blender → Poly Pizza API Key): `get_polypizza_status`, `search_polypizza_models {query?, category?, licence CC0|CC-BY, animated?, limit}`, `download_polypizza_model {model_id, normalize_size?, target_size?}` (async)
 - Hyper3D Rodin (key+mode in settings; costs credits): `get_hyper3d_status`, `generate_hyper3d_model_via_text {text_prompt, bbox_condition?}`, `generate_hyper3d_model_via_images {input_image_paths | input_image_urls}`, `poll_rodin_job_status {subscription_key | request_id}`, `import_generated_asset {name, task_uuid | request_id}` (async)
 - Hunyuan3D: `get_hunyuan3d_status`, `generate_hunyuan3d_model {text_prompt?, input_image_url?}`, `poll_hunyuan_job_status {job_id}`, `import_generated_asset_hunyuan {name, zip_file_url}` (async)
+- Provider knobs (env vars read by the vendored addon per call; not in UE settings yet → set in the editor's env, or at runtime via `execute_blender_code {code:"import os; os.environ['SHOVEL_BLENDER_HYPER3D_TIER']='Gen-2.5-Medium'"}`):
+  - Rodin: `SHOVEL_BLENDER_HYPER3D_TIER` (`Gen-2.5-Minimum|Extreme-Low|Low|Medium|High|Extreme-High`; default `Gen-2.5-Low`, free-trial key → `Sketch`), `_QUALITY` (main site), `_MESH_OPTION` (fal `quality_mesh_option`, e.g. `4K Quad`), `_HOST` (default `api.hyper3d.com`). FAL_AI mode = `fal-ai/hyper3d/rodin/v2.5` (~$0.40/gen), PBR glb.
+  - Hunyuan: `SHOVEL_BLENDER_HUNYUAN3D_MODEL` (`3.1` default; `3.0` auto when LowPoly/Sketch), `_GENERATE_TYPE` (`Normal|LowPoly|Geometry|Sketch`), `_FACE_COUNT` (3000–1500000), `_POLYGON_TYPE` (`triangle|quadrilateral`, LowPoly only), `_HOST` (International accounts: `hunyuan.intl.tencentcloudapi.com` if the default host fails auth).
+  - Upstream Premium / Tripo: not available (forced off).
 
 These put assets into the **Blender** scene. To get them into Unreal: `pull_from_blender`. For catalog assets straight into UE prefer `import_query` (Poly Haven/Sketchfab) — no Blender needed.
 
 ## execute_blender_code / run_script result contract
-Same as `python.execute_script`: read `had_python_error` first. On error: `error_type`, `error_line` (1-indexed into `code`), `error_message`, `error_frame`, `traceback`. `output` = stdout+stderr. Return values: assign `outputs = {...}` / `outputs['k'] = v` (JSON-serialisable). Runs on Blender main thread (GUI freezes while running; `timeout_s` default 120, max 600). Long work → `run_script` (worker, async).
+Same as `python.execute_script`: read `had_python_error` first. On error: `error_type`, `error_line` (1-indexed into `code`), `error_message`, `error_frame`, `traceback`. `output` = stdout+stderr. Return values: assign `outputs = {...}` / `outputs['k'] = v` (JSON-serialisable). Both are async jobs: call → `job_id` → poll `shovel_get_async_job` every 1-3 s → contract fields under `result`. Job `failed` = transport/busy/timeout, NOT a script error (that's `completed` + `had_python_error:true`). `execute_blender_code` runs on Blender's main thread (Blender GUI freezes, Unreal doesn't; `timeout_s` default 120, max 600); one request per session at a time → poll to completion before the next GUI call (e.g. `pull_from_blender`). Cold `auto_launch` of the GUI still blocks Unreal until Blender is up (≤120 s) → `launch` first. Long/heavy work → `run_script` (headless worker).
 
 ## Recipes
 
@@ -94,7 +98,7 @@ Check first with `analyze_mesh`; render with `render_preview` before importing i
 
 **Kitbash .blend → assets**: `split_blend {input:"kit.blend", by:"object", destination:"/Game/Kit"}`.
 
-**Edit a UE mesh by hand/script**: `send_to_blender {assets:["/Game/Props/SM_Crate"]}` → `execute_blender_code` / user edits → `get_viewport_screenshot` → `pull_from_blender {object_names:["SM_Crate"], destination:"/Game/Props", destination_name:"SM_Crate", replace_existing:true}`.
+**Edit a UE mesh by hand/script**: `send_to_blender {assets:["/Game/Props/SM_Crate"]}` → `execute_blender_code` (poll job until done) / user edits → `get_viewport_screenshot` → `pull_from_blender {object_names:["SM_Crate"], destination:"/Game/Props", destination_name:"SM_Crate", replace_existing:true}`.
 
 **Procedural variants**: `geometry_nodes {library, node_group, list_inputs:true}` → loop `geometry_nodes {inputs:{Seed:n}, destination, destination_name:"SM_Fence_0n"}`.
 

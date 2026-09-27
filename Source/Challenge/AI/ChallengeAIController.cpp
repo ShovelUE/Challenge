@@ -2,7 +2,9 @@
 
 #include "BehaviorTree/BehaviorTree.h"
 #include "BehaviorTree/BlackboardComponent.h"
+#include "BrainComponent.h"
 #include "Challenge.h"
+#include "Characters/ChallengeCharacterBase.h"
 #include "Characters/ChallengeEnemyCharacter.h"
 #include "GenericTeamAgentInterface.h"
 #include "Perception/AIPerceptionComponent.h"
@@ -74,6 +76,30 @@ void AChallengeAIController::ClearNoise()
 	}
 }
 
+void AChallengeAIController::MarkDead()
+{
+	bDead = true;
+	GetWorldTimerManager().ClearTimer(ValidateTargetTimerHandle);
+	if (PerceptionComponent)
+	{
+		PerceptionComponent->SetSenseEnabled(UAISense_Sight::StaticClass(), false);
+		PerceptionComponent->SetSenseEnabled(UAISense_Hearing::StaticClass(), false);
+	}
+	if (UBrainComponent* Brain = GetBrainComponent())
+	{
+		Brain->StopLogic(TEXT("dead"));
+	}
+	StopMovement();
+	ClearFocus(EAIFocusPriority::Gameplay);
+	ClearTarget();
+	ClearNoise();
+	if (UBlackboardComponent* BBComp = GetBlackboardComponent())
+	{
+		BBComp->SetValueAsName(StateKey, DeadStateValue);
+	}
+	UE_LOG(LogChallenge, Log, TEXT("%s: behaviour stopped (dead) for %s"), *GetName(), *GetNameSafe(GetPawn()));
+}
+
 AActor* AChallengeAIController::GetTargetActor() const
 {
 	const UBlackboardComponent* BBComp = GetBlackboardComponent();
@@ -114,13 +140,25 @@ void AChallengeAIController::OnPossess(APawn* InPawn)
 	UBehaviorTree* Tree = (Enemy && Enemy->BehaviorTree) ? Enemy->BehaviorTree.Get() : BehaviorTree.Get();
 	const bool bRunning = StartBehavior(Tree);
 
+	if (ValidateTargetInterval > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(ValidateTargetTimerHandle, this, &AChallengeAIController::ValidateTarget, ValidateTargetInterval, true);
+	}
+
 	UE_LOG(LogChallenge, Log, TEXT("ChallengeAIController %s possessed %s (team %d), running %s"),
 		*GetName(), *GetNameSafe(InPawn), GetGenericTeamId().GetId(), (bRunning && Tree) ? *Tree->GetName() : TEXT("nothing"));
 }
 
+void AChallengeAIController::OnUnPossess()
+{
+	GetWorldTimerManager().ClearTimer(ValidateTargetTimerHandle);
+	GetWorldTimerManager().ClearTimer(LoseTargetTimerHandle);
+	Super::OnUnPossess();
+}
+
 void AChallengeAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
 {
-	if (!Actor || Actor == GetPawn() || !IsHostile(Actor))
+	if (bDead || !Actor || Actor == GetPawn() || !IsHostile(Actor))
 	{
 		return;
 	}
@@ -186,4 +224,34 @@ void AChallengeAIController::HandleHearing(AActor* Actor, const FAIStimulus& Sti
 	BBComp->SetValueAsBool(HasNoiseKey, true);
 	UE_LOG(LogChallenge, Log, TEXT("%s heard tag %s from %s at (%.0f, %.0f, %.0f)"),
 		*GetName(), *Stimulus.Tag.ToString(), *Actor->GetName(), Location.X, Location.Y, Location.Z);
+}
+
+void AChallengeAIController::ValidateTarget()
+{
+	UBlackboardComponent* BBComp = GetBlackboardComponent();
+	if (!BBComp)
+	{
+		return;
+	}
+
+	// The Object key holds a weak reference: a destroyed target reads back as null while bCanSeePlayer stays true.
+	AActor* Target = Cast<AActor>(BBComp->GetValueAsObject(TargetActorKey));
+	if (!Target)
+	{
+		if (BBComp->GetValueAsBool(CanSeePlayerKey))
+		{
+			UE_LOG(LogChallenge, Log, TEXT("%s forgot its target (gone)"), *GetName());
+			ClearTarget();
+		}
+		return;
+	}
+
+	const bool bGone = !IsValid(Target) || Target->IsActorBeingDestroyed();
+	const AChallengeCharacterBase* TargetCharacter = Cast<AChallengeCharacterBase>(Target);
+	const bool bTargetDead = TargetCharacter && TargetCharacter->IsDead();
+	if (bGone || bTargetDead)
+	{
+		UE_LOG(LogChallenge, Log, TEXT("%s forgot %s (%s)"), *GetName(), *GetNameSafe(Target), bGone ? TEXT("gone") : TEXT("dead"));
+		ClearTarget();
+	}
 }

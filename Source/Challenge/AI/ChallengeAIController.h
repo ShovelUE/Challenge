@@ -48,6 +48,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Challenge|AI|Keys")
 	FName CanSeePlayerKey = TEXT("bCanSeePlayer");
 
+	/** Name key the tree writes (Patrol / Investigate / Chase / Melee); MarkDead writes DeadStateValue into it. */
+	UPROPERTY(EditDefaultsOnly, Category = "Challenge|AI|Keys")
+	FName StateKey = TEXT("State");
+
+	UPROPERTY(EditDefaultsOnly, Category = "Challenge|AI|Keys")
+	FName DeadStateValue = TEXT("Dead");
+
+	/** Seconds between checks that TargetActor still exists and is alive (0 disables). Day 13. */
+	UPROPERTY(EditDefaultsOnly, Category = "Challenge|AI", meta = (ClampMin = "0"))
+	float ValidateTargetInterval = 0.5f;
+
 	/** Runs Tree (its blackboard included). Returns false when there is nothing to run. */
 	UFUNCTION(BlueprintCallable, Category = "Challenge|AI")
 	bool StartBehavior(UBehaviorTree* Tree);
@@ -59,6 +70,13 @@ public:
 	/** Consumes the last noise: clears bHasNoise and NoiseLocation. */
 	UFUNCTION(BlueprintCallable, Category = "Challenge|AI")
 	void ClearNoise();
+
+	/**
+	 * The pawn died (Day 13): stops the behaviour tree for good (a Safe stop, nothing restarts it), stops movement,
+	 * clears focus / target / noise and writes DeadStateValue into StateKey so the blackboard reads Dead.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Challenge|AI")
+	void MarkDead();
 
 	UFUNCTION(BlueprintPure, Category = "Challenge|AI")
 	AActor* GetTargetActor() const;
@@ -75,6 +93,7 @@ public:
 protected:
 	virtual void PostInitializeComponents() override;
 	virtual void OnPossess(APawn* InPawn) override;
+	virtual void OnUnPossess() override;
 
 	UFUNCTION()
 	void HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus);
@@ -91,6 +110,11 @@ private:
 	bool IsHostile(const AActor* Actor) const;
 	void HandleSight(AActor* Actor, const FAIStimulus& Stimulus);
 	void HandleHearing(AActor* Actor, const FAIStimulus& Stimulus);
+	/** Timer: forgets a TargetActor that was destroyed (the respawned player) or died - perception sends no stimulus for that. */
+	void ValidateTarget();
 
 	FTimerHandle LoseTargetTimerHandle;
+	FTimerHandle ValidateTargetTimerHandle;
+	/** Set by MarkDead: perception updates are ignored from then on (the ragdolled pawn still gets sensed / senses). */
+	bool bDead = false;
 };

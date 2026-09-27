@@ -46,6 +46,8 @@ public:
 	/**
 	 * Sphere-sweeps Range cm forward and damages every other ChallengeCharacterBase hit.
 	 * Applies DamageEffect through GAS when set, otherwise ApplyHealth(-Damage). Reports an "Attack" noise.
+	 * Day 13: members of the attacker's own generic team are skipped (bandits never hurt bandits); an attacker
+	 * without a team (the player) hits everyone.
 	 * @return number of victims hit
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Challenge|Actions")

@@ -9,14 +9,16 @@ Produce a **whole media set** — hero clip, card rows, slide art, OG cards, ico
 Same `asset` namespace as `unreal-asset-gen`, **opposite target**: the deliverables are files on disk
 that a website / deck consumes. `/Game` assets are a side-effect to ignore, not the goal.
 
-**4 Actions**, dispatched via `asset_query({ action, params })`:
+**6 Actions**, dispatched via `asset_query({ action, params })`:
 
 | Action | Backend | Deliverable |
 |---|---|---|
 | `generate_images` | fal fan-out or OpenAI | N images, `items[].local_image_path` (+ `fal_url`). Also imports a UTexture2D — ignore it |
-| `edit_image` | fal (nano-banana) or OpenAI | variations / inpaint / style-match against a reference panel |
+| `edit_image` | fal (nano-banana / -pro) or OpenAI | variations / inpaint / style-match against a reference panel |
 | `generate_video_reference_images` | fal (Flux Schnell, hard-coded) | 1–4 candidate stills, **disk-only**, ~1¢ total |
 | `generate_video` | fal (multi-model) | N images × M models MP4s, **disk-only** |
+| `remove_background` | fal BiRefNet v2 / Bria | RGBA PNG cutout (`local_image_path`; also imports a texture) — icons/spot art |
+| `generate_video_audio` | fal MMAudio v2 | adds a soundtrack to a silent clip (`<video>_audio.mp4`) — only when the brief wants sound |
 
 All async → returns `job_id` instantly. **Poll `shovel_get_async_job({ job_id })`** every 2–5 s
 (images) / 5–10 s (video, 60–180 s per item).
@@ -133,15 +135,21 @@ cheap silent model" is a settings change, not an argument.
 
 | Bit | Model | Credits/img | Notes |
 |---|---|---|---|
-| 0 | Nano Banana 2 | 15 | **Observed: ignores `aspect_ratio` AND `negative_prompt`** — a 1:1 request came back 16:9 |
+| 0 | Nano Banana 2 | 15 | sized via `aspect_ratio` + `resolution:1K` (fixed 2026-09 — it has no `image_size`, which is why 1:1 used to come back 16:9); still ignores `negative_prompt` |
 | 1 | Flux Schnell | 1 | cheapest; honours aspect + negatives |
-| 2 | GPT-Image-2 (via fal) | 9 | **routinely blows the 90 s image poll deadline** |
+| 2 | GPT-Image-2 (via fal) | 9 | pinned to `quality:"medium"` (fal default = high); transparency (preview) |
 | 3 | Flux Dev | 2 | |
 | 4 | Nano Banana Pro | 28 | |
 | 5 | Flux 2 Pro | 5 | strong for polished marketing stills |
 | 6 | Flux Pro v1.1 | 7 | |
+| 7 | Seedream 5 Pro | 14 | no seed |
+| 8 | FLUX.2 Max | 14 | |
+| 9 | FLUX.2 Flex | 10 | |
+| 10 | Qwen Image 2 | 7 | best in-image text; honours `negative_prompt` |
+| 11 | GPT Image 2.5 Flare | 3 | cheap, full transparency support |
+| 12 | GPT Image 2.5 Sunburst | 3 | quality tier, full transparency |
 
-Need a guaranteed aspect? Narrow to the Flux family — bits 1|3|5|6 = **106**.
+Icon sets with alpha: bits 11|12 = **6144** (GPT 2.5, real transparency) — or any model + `remove_background`.
 
 **`FalVideoModelsMask`** — default **56** (Seedance2 + KlingV3Pro + PixVerseV6):
 
@@ -149,16 +157,26 @@ Need a guaranteed aspect? Narrow to the Flux family — bits 1|3|5|6 = **106**.
 |---|---|---|---|
 | 0 | Wan 2.5 preview | **silent** | $0.50 |
 | 1 | Kling 2.5 Turbo Pro | **silent** | $0.35 |
-| 2 | Veo 3 Fast | silent *unless* `enable_audio` | $0.50 |
-| 3 | Seedance 2 | **native, no off switch** | $0.50 |
-| 4 | Kling 3 Pro | **native, no off switch** | $0.45 |
+| 2 | Veo 3.1 Fast | silent *unless* `enable_audio` | ~$0.50 (unverified) |
+| 3 | Seedance 2 | **on** (toggle not forwarded by Shovel) | $1.51 |
+| 4 | Kling 3 Pro | **on** (toggle not forwarded by Shovel) | $0.84 |
 | 5 | PixVerse V6 | **silent** | $0.20 |
-| 6 | Kling 3 4K | **native** | $0.95 |
-| 7 | Happy Horse | **native, lip-sync** | $0.40 |
+| 6 | Kling 3 4K | **on** | ~$0.95 (unverified) |
+| 7 | Happy Horse | **native, lip-sync** | $0.70 (720p) / $1.40 (1080p) |
+| 8 | Seedance 2.0 Fast | toggle | $1.21 (720p) |
+| 9 | Seedance 2.5 | toggle | $2.37 (720p) |
+| 10 | Kling O3 Pro | toggle (def off) | $0.56 |
+| 11 | Kling 3 Standard | toggle | $0.42 |
+| 12 | Wan 3.0 | toggle (`audio`) | $0.50 (720p) |
+| 13 | MiniMax H3 | **silent** | $0.30 (768P) |
+| 14 | Veo 3.1 | toggle | $1.00 |
+| 15 | Happy Horse v1.1 | **native** | $0.70 / $0.90 |
 
-**A silent hero on the default mask is impossible** — 2 of the 3 default models emit audio with no
-toggle, and they cost double. Silent set = bits 0|1|2|5 = **39**; cheap silent pair (Wan + PixVerse)
-= **33**.
+`enable_audio` (default **false**) is now sent explicitly to every model with an audio toggle
+(Veo, Seedance, Kling 3 / O3, PixVerse, Wan 3.0), so the **default mask is silent** unless you ask
+for sound. Always-audio models: Happy Horse (both). Cheapest silent pair: PixVerse + MiniMax H3 =
+bits 5|13 = **8224**. Seamless loop: `loop:true` on an end-frame model (Kling 2.5/3/O3, Seedance,
+Wan 3.0, MiniMax H3).
 
 Flip it for the session via `python_query` (verified 2026-07-13, UE 5.8):
 
@@ -184,12 +202,12 @@ UI, or edit `DefaultShovel.ini` and restart. `config.*` actions are read-only �
 
 | Trap | Detail |
 |---|---|
-| **`duration_seconds` default 8 → clamps to 5** | Wan / Kling / PixVerse / Happy Horse accept only **5 or 10**; 8 rounds *down*. Veo: 4/6/8. Seedance: 4–15. **Pass it explicitly** |
-| **`aspect_ratio` / `resolution` aren't forwarded to most video models** | `resolution` only reaches Wan 2.5 + Veo 3 Fast; `aspect_ratio` only Wan 2.5 + Kling 2.5. For every other model they are **silently dropped** → **frame the reference image at the target aspect.** Don't trust the param |
-| **Cost gate is sum-aware and pre-flight** | Default video mask at `duration_seconds:8` ≈ **184¢ per input image**. A 3-image batch (552¢) already exceeds the 500¢ default cap and is refused **before any HTTP** |
-| **90 s image poll deadline** | gpt-image-2 via fal frequently misses it. Budget **M−1** usable variants from an M-model fan-out. Failed items cost nothing |
+| **`duration_seconds` default 8 is clamped per model** | Wan 2.5 / Kling 2.5 accept only **5 or 10** (8 → 5). Veo 4/6/8. Kling 3/O3 3–15, Seedance 4–15 (2.5: –30), Wan 3.0 2–30, PixVerse 1–15, Happy Horse 3–15, MiniMax 5–15. **Pass it explicitly** |
+| **`aspect_ratio` only reaches Veo / Seedance 2.0 / Wan 3.0** | Every other model follows the input image → **frame the reference image at the target aspect.** `resolution` is mapped onto each model's set (dropped where the model has none) |
+| **Cost gate is sum-aware and pre-flight** | Default video mask at `duration_seconds:8` ≈ **345¢ per input image** (Seedance runs the full 8 s at $0.30/s). A 2-image batch (690¢) already exceeds the 500¢ default cap and is refused **before any HTTP** |
+| **90 s image poll deadline** | gpt-image-2 via fal used to miss it at fal's default `high` quality; now pinned to `medium`. Still budget **M−1** usable variants from an M-model fan-out. Failed items cost nothing |
 | **`negative_prompt` can't protect a safe-zone** | Nano Banana ignores it outright — it will bake a HUD / caption into the exact corner your title sits in, despite an explicit exclusion. **Pick a clean variant or crop.** Never make it a load-bearing constraint |
-| **`transparent: true` is best-effort** | fal forwards it only to models that accept it (silently ignored elsewhere). For icon sets: `backend:"openai"` (`background:"transparent"`), or narrow the mask to models that honour it |
+| **`transparent: true` needs a GPT model** | Only GPT-Image 2 (preview) / 2.5 (full) honour `background:"transparent"`; the rest ignore it. For icon sets: `backend:"openai"` (default model gpt-image-2.5-flare), mask **6144**, or post-process with `remove_background` |
 | **2D always imports a UTexture2D** | No `skip_import` / `output_dir` param exists. Read `items[].local_image_path`; point `destination` at a scratch folder (e.g. `/Game/Generated/WebScratch`) and delete after. Video + reference images are **disk-only** — no `/Game` side-effect at all |
 | **WebP** | Flux can return `.webp`. Fatal for UE import — **fine, even preferable, for web.** The one place this skill inverts `unreal-asset-gen` |
 | **Content filters differ per model** | One model can 422 `content_policy_violation` on imagery a sibling accepts (violence/weapons especially). Keep a fallback model; rejected items aren't charged |
@@ -206,7 +224,8 @@ UI, or edit `DefaultShovel.ini` and restart. `config.*` actions are read-only �
 | `backend` | string | | `auto` (def, fal if keyed) \| `fal` \| `openai`. Explicit never falls back |
 | `count` | int | | 1–32. Default `0` → number of selected fal models |
 | `aspect_ratio` | string | | `1:1` (def) \| `16:9` \| `9:16` \| `4:3` \| `3:4` |
-| `transparent` | bool | | best-effort, see traps |
+| `transparent` | bool | | GPT models only, see traps |
+| `quality` / `size` / `output_format` / `moderation` | | | [openai] low…max · explicit `WxH` up to 3840 (e.g. `3840x2160` hero master) · png\|jpeg · auto\|low |
 | `negative_prompt` | string | | fal Flux only |
 | `seed` | int | | fal: per-item `seed + index`. OpenAI: ignored |
 | `destination` | string | | def `/Game/Generated/Images` |
@@ -216,7 +235,8 @@ Returns `{ backend, count, imported, credits_spent, items: [{ index, model, succ
 ### `asset.edit_image`
 
 `prompt` ✓ · `source_image` ✓ (URL or abs local) · `reference_images` (0–6) · `mask` (PNG → forces
-openai) · `backend` · `count` 1–8 (def 1) · `aspect_ratio` `auto` (def, preserves source) ·
+openai) · `backend` · `count` fal 1–4 / openai 1–10 (def 1) · `model` (fal: nano-banana \| nano-banana-pro) ·
+`quality` / `transparent` (openai) · `aspect_ratio` `auto` (def, preserves source) ·
 `negative_prompt` · `seed` · `destination`. Iterate by feeding a prior `local_image_path` back in.
 
 ### `asset.generate_video_reference_images`
@@ -230,7 +250,13 @@ openai) · `backend` · `count` 1–8 (def 1) · `aspect_ratio` `auto` (def, pre
 `prompt` ✓ (**motion** — camera + action + timing, different from the image prompt) · one of
 `image_urls[]` / `image_url` / `local_image_paths[]` / `local_image_path` (1–8 total) ·
 `negative_prompt` · `duration_seconds` (def 8 — **pass explicitly**) · `aspect_ratio` (def `16:9`) ·
-`resolution` (def `720p`) · `seed` · `enable_audio` (Veo 3 Fast only).
+`resolution` (def `720p`) · `seed` · `enable_audio` (def false, sent to every audio-capable model) ·
+`loop` (end frame = start frame) · `end_image` (URL/path, A→B transition).
+
+### `asset.remove_background` / `asset.generate_video_audio`
+
+`remove_background`: `image` (path/URL) or `texture_path` · `model` birefnet (def, ~free) \| bria ($0.018) → RGBA PNG `local_image_path`.
+`generate_video_audio`: `video` (local mp4/URL) ✓ · `prompt` ✓ · `negative_prompt` · `duration_seconds` 1–30 · `seed` → `local_video_path` (`…_audio.mp4`), $0.001/s.
 
 Batch = **N images × M selected models**. Returns `{ success_count, failure_count, total_cost_cents,
 per_model[], results: [{ model, image_index, success, local_video_path, cost_cents, error? }] }`.

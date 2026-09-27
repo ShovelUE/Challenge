@@ -83,7 +83,7 @@ material_query({ action: "reparent_instances", params: {
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `create_material_function` | `asset_path`, `type`?, `description`?, `expose_to_library`? | Create function/layer/layer_blend |
-| `build_function_graph` | `asset_path`, `graph_spec` | Build with typed I/O (same spec as build_material_graph) |
+| `build_function_graph` | `asset_path`, `graph_spec`, `clear_existing`?, `create_if_missing`?, `type`?, `description`? | Build with typed I/O (same spec as build_material_graph). `create_if_missing:true` creates the function first (`type`/`description` used only then); result `created` |
 | `set_function_metadata` | `asset_path`, `description`?, `expose_to_library`?, `library_categories`? | Update metadata |
 | `delete_function_expression` | `asset_path`, `expression_name` | Remove expression(s), comma-separated |
 | `update_material_function` | `asset_path` | Recompile + cascade to referencing materials |
@@ -99,7 +99,7 @@ material_query({ action: "reparent_instances", params: {
 | `auto_layout` | `asset_path` | Topological-sort layout (UMaterial + UMaterialFunction) |
 | `create_material` | `asset_path`, `blend_mode`?, `shading_model`?, `two_sided`? | Create empty material |
 | `create_particle_material` | `asset_path`, `texture`, `blend_mode`?, `unlit`?, `two_sided`? | Minimal VFX material from one texture: RGB→Emissive, A→Opacity. Default Additive+Unlit. For Niagara renderers (see `asset.generate_vfx_texture`) |
-| `build_material_graph` | `asset_path`, `graph_spec`, `clear_existing`? | Build from JSON spec (fastest) |
+| `build_material_graph` | `asset_path`, `graph_spec`, `clear_existing`?, `create_if_missing`?, `blend_mode`?, `shading_model`?, `material_domain`?, `two_sided`? | Build from JSON spec (fastest). Material must exist unless `create_if_missing:true` (then created with the given blend/shading/domain/two_sided; result `created`). Doesn't save — save after |
 | `create_custom_hlsl_node` | `asset_path`, `code`, `inputs`?, `additional_outputs`? | Add Custom HLSL |
 | `update_custom_hlsl_node` | `asset_path`, `expression_name`, `code`?, `inputs`?, `additional_outputs`? | Edit HLSL without rebuild |
 | `replace_expression` | `asset_path`, `expression_name`, `new_class`, `preserve_connections`? | Swap node in-place |
@@ -140,12 +140,10 @@ material_query({ action: "reparent_instances", params: {
 **CRITICAL:** `build_material_graph` requires a `graph_spec` wrapper. Spec goes INSIDE `graph_spec`.
 
 ```
-// Create + build graph
-material_query({ action: "create_material", params: {
-  asset_path: "/Game/Materials/M_Rock", shading_model: "DefaultLit"
-}})
+// Create + build graph in one call (or create_material first, then build without create_if_missing)
 material_query({ action: "build_material_graph", params: {
   asset_path: "/Game/Materials/M_Rock", clear_existing: true,
+  create_if_missing: true, shading_model: "DefaultLit",
   graph_spec: {
     nodes: [
       { id: "TexBC", class: "TextureSample", props: { Texture: "/Game/Textures/T_Rock_D" }, pos: [-400, 0] },

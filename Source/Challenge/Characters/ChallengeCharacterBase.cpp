@@ -9,6 +9,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameplayEffect.h"
 #include "GameplayEffectTypes.h"
+#include "GenericTeamAgentInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Perception/AISense_Hearing.h"
 #include "Sound/SoundBase.h"
@@ -64,14 +65,23 @@ int32 AChallengeCharacterBase::PerformMeleeSweep(float Range, float Radius, floa
 	TArray<FHitResult> Hits;
 	World->SweepMultiByChannel(Hits, Start, End, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(FMath::Max(Radius, 1.f)), Params);
 
+	// Day 13: a valid team never hits its own members (bandit <-> bandit); NoTeam (the player) hits everyone.
+	const FGenericTeamId MyTeam = FGenericTeamId::GetTeamIdentifier(this);
 	TSet<AChallengeCharacterBase*> Victims;
+	TSet<AChallengeCharacterBase*> Friendlies;
 	for (const FHitResult& Hit : Hits)
 	{
 		AChallengeCharacterBase* Victim = Cast<AChallengeCharacterBase>(Hit.GetActor());
-		if (Victim && Victim != this && !Victim->IsDead())
+		if (!Victim || Victim == this || Victim->IsDead())
 		{
-			Victims.Add(Victim);
+			continue;
 		}
+		if (MyTeam != FGenericTeamId::NoTeam && FGenericTeamId::GetTeamIdentifier(Victim) == MyTeam)
+		{
+			Friendlies.Add(Victim);
+			continue;
+		}
+		Victims.Add(Victim);
 	}
 
 	for (AChallengeCharacterBase* Victim : Victims)
@@ -105,7 +115,7 @@ int32 AChallengeCharacterBase::PerformMeleeSweep(float Range, float Radius, floa
 	MakeNoise(1.f, this, Start, 2500.f, TEXT("Attack"));
 	UAISense_Hearing::ReportNoiseEvent(this, Start, 1.f, this, 2500.f, TEXT("Attack"));
 
-	UE_LOG(LogChallenge, Log, TEXT("%s melee sweep: %d victim(s)"), *GetName(), Victims.Num());
+	UE_LOG(LogChallenge, Log, TEXT("%s melee sweep: %d victim(s), %d friendly skipped"), *GetName(), Victims.Num(), Friendlies.Num());
 	return Victims.Num();
 }
 

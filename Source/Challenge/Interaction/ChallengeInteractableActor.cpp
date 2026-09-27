@@ -27,6 +27,7 @@ void AChallengeInteractableActor::Interact_Implementation(AActor* InstigatorActo
 {
 	UE_LOG(LogChallenge, Log, TEXT("%s: interacted by %s"), *GetName(), *GetNameSafe(InstigatorActor));
 	OnInteracted.Broadcast(InstigatorActor);
+	ReceiveInteracted(InstigatorActor);
 }
 
 FText AChallengeInteractableActor::GetInteractPrompt_Implementation()

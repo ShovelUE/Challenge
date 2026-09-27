@@ -63,6 +63,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	/** Day 13: stops the AI brain for good (AChallengeAIController::MarkDead) and ragdolls the mesh. */
+	virtual void OnDeath_Implementation() override;
 
 private:
 	int32 PatrolIndex = -1;
