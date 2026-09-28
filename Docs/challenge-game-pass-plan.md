@@ -3587,3 +3587,246 @@ closed today. This is the last calendar day: afterwards every board row is ✅.
   used; `execute_blender_code` (blocks the editor) not used — worker only.
 
 **Outcome (2026-09-27)** — the montage landed with these deviations from the plan: (1) `LS_CaveFly` as built (Day 8) rendered walls, not the cave — a new `LS_CaveApproach` was keyed from Python and rendered three times (35 mm → 16 mm) before it read; the cine cameras' default depth of field had to be disabled; (2) `capture_pie_movement_clip` never produced a frame (its watchdog ends every session at tick 1 — six attempts, `run_pie_smoke` fine), so Route A/C were moot and the clips came from a scripted plain PIE at 0.1× time with Python directors, a per-tick game-time log (the engine clamps a tick's delta to 0.4 s under the editor's background throttle) and `capture_viewport` frames pulled over the loopback `/mcp` endpoint; the editor window was resized from Python to make the viewport 1961×1080 because the `resolution` override stretches and the play settings are not reflected; (3) the ability clip needed two takes (the native 2620×2684 + HUD capture ran at 0.64/s), the chase two takes (the first window closed 0.1 s after the kill); (4) the Blender encode needed four `run_script` jobs — the `strips` collection, Blender 5's `media_type`, and the AgX view transform washing the frames out — the final mp4 matches the source frames' colour exactly; the two failing jobs closed the Day 9 ledger row; (5) `LS_Wrap` was built as a shot track but the level viewport does not follow its cuts on `play`. Delivered: `Saved/Renders/Shovel_TwoWeeks_30s.mp4` (900 frames / 30 s / 1920×1080 / 37.4 MB), the four render / capture folders with records, `Cam_Chase` / `Cam_Campfire` / the cave torches / four sequences saved, `DT_GamePass` all 14 rows Done, `validate_map` clean, PIE at `Camp`; the post's "crash fixed before the dialog closed" line has no clip (Day 5 was never filmed) — flagged in the clip notes.
+
+# Follow-up 1 execution plan (session 2026-09-27, after Day 14)
+
+> The 14-day master plan (briefs + the Day 2–14 execution plans) lives in `Docs/challenge-game-pass-plan.md`.
+> This file holds only the current session. After approval this section is appended to the Docs copy (step 9).
+
+## Context
+
+The calendar is complete (all 14 board rows ✅), but the Day 14 roll-up left two items the deliverables talk
+about and do not have: (1) the wrap post's line *"a crash fixed before the dialog closed"* has **no clip** —
+Day 5 (the ★ crash-fix post, "uncut, one take: editor crashes → crash dialog still on screen → agent reads the
+dump over MCP → diagnoses → fixes → restarts the editor → PIE runs clean") was executed but never filmed; (2) the
+packaged game is the **Development** binary (354 MB exe + 400 MB pdb) — Day 13 finding 9f: *a Shipping
+configuration was not built*. The user chose: recut the 30 s montage with a 7.5 s crash excerpt **replacing the
+cave shot** (`Shovel_TwoWeeks_30s_v2.mp4`, v1 kept), record the **editor window only** with captions built from
+the real records, and enable **logging in Shipping** (`bUseLoggingInShipping`) — **that last choice cannot be honoured on
+this engine** (see the Shipping facts below): the build is pure Shipping and is verified visually. Raw renders are kept.
+
+**Session-start facts (verified 2026-09-27 ~18:00 local, read-only)**
+- Editor pid 10972 up (same instance as Day 14), Shovel 0.32.0, licence valid, `dialogs:[]`, **PIE off**, Source/
+  and Config/ clean in git; the user committed Day 14 (`7e08893`) — two `__pycache__` .pyc files are staged.
+- `crash_get_dump`: the last dump is the Day 12 re-import crash (46 h old, `crash_origin engine`, not fresh);
+  `allow_restart_on_crash true`. The proxy's newest build task is Day 13's `bld_ec15f23241caa6f877f129ea18a4ac07`
+  (**succeeded**, its `.rc` exists) → `crash_restart_editor {}`'s build-health gate should pass this time (Day 5 was
+  refused only because the old wrapper never wrote the `.rc`). `force:true` stays off the table (auto-mode block).
+- Day 5 recipe on file: `Saved/Generated/day5_ShowPrompt_planted.cpp.txt` (the crashing body: `PromptWidget->
+  SetPromptText()` on a null widget), `day5_ShowPrompt_fixed.cpp.txt` (= the current `ShowPrompt` in
+  `Source/Challenge/Interaction/ChallengeInteractionComponent.cpp:59-81`), `day5_probe_walk.py` (walker to
+  (−3000, −3000)), `day5_smoke_A.json` (marker `CHALLENGE_DAY5`, 8 s, no widget probe) and `day5_smoke.json`
+  (widget probe). The crash is deterministic while `BP_ChallengeCharacter.InteractionComponent.PromptWidgetClass`
+  is None: `PS_Campfire` (−3000, −4500) → the fire's 250 cm sphere ≈ 3–4 s into the walk →
+  `EXCEPTION_ACCESS_VIOLATION` in `UChallengePromptWidget::SetPromptText` ← `ShowPrompt` ← `HandleOwnerBeginOverlap`.
+- Shipping facts from the engine source: `ALLOW_INI_OVERRIDE_FROM_COMMANDLINE = !UE_BUILD_SHIPPING` — the Day 13
+  launch flag `-ini:Engine:[ConsoleVariables]:challenge.StartTag=Camp` is inert in Shipping; the map URL portal
+  (`/Game/Challenge/Maps/L_Valley#Camp`) reaches `AGameModeBase::InitNewPlayer → FindPlayerStart(Portal)` → the
+  PlayerStart whose `PlayerStartTag` is `Camp` (before our `ChoosePlayerStart` override runs; `AChallengeGameMode`
+  derives from `AGameModeBase`). **No log in Shipping**: `bUseLoggingInShipping` is `[RequiresUniqueBuildEnvironment]`
+  (UBT `TargetRules.cs:1610`) and *"Targets with a unique build environment cannot be built with an installed
+  engine"* (`RulesAssembly.cs:712`); `bOverrideBuildEnvironment` would only push the define into the project module
+  while the precompiled `Launch` module (built with `NO_LOGGING`) never opens a log file — so the Shipping run is
+  verified by the screenshot, the Tab board and process survival, and a log-bearing package would be the `Test`
+  configuration (not asked for; noted as a ToDo). `Source/Challenge.Target.cs` stays untouched. `FApp::IsInstalled()`
+  is true for every desktop Shipping build → it saves under `%LOCALAPPDATA%\Challenge\Saved\` (a fresh user dir: no
+  save slot, so the portal decides the spawn). Shipping compile hazards in `Source/Challenge`: none found (no
+  `check`/`ensure` locals; the three `WITH_EDITOR` gates in `Editor/ChallengeLandscapeTools.cpp` already compile in
+  the Development game target).
+- Proxy locks: `%LOCALAPPDATA%\Shovel\instances\` still holds `compile-lock-599c2eb93e9b6f30.json` (holder
+  `build.package`, Day 13 pid 22396, ttl 1800 s — expired) and `restart-lock-9944.json` (the Day 13 editor pid). If
+  the proxy does not honour the TTL, `build_package` answers "retry in N sec" and `crash_restart_editor {}` may
+  refuse on "a build is still running".
+- `build_package` schema: `configuration` (→ `-clientconfig`), `output_dir`, `skip_cook_if_possible` (`-iterate`),
+  `extra_args`; Day 13's working shape: `output_dir` + `["-pak","-iostore"]` (1.3 GB self-contained archive; the
+  default archive dir deletes the staged exe; without `-pak` a Zen-store layout).
+- Host: screen 4296×3120, PIL present (`ImageGrab` works), 109 GB free. `Scripts/Blender/montage_vse.py` takes
+  `clips:[{name, dir, pattern, start, count, fit}]` folders only (no per-frame hold, no captions).
+- `Scripts/run_packaged.ps1` launches `<archive>\Windows\Challenge.exe` with `-windowed -ResX=1280 -ResY=720 -log
+  -nosplash` + the `-ini:` StartTag, waits, captures the primary screen, optional Tab, stops the bootstrap + child,
+  copies the game log from the archive's `Challenge/Saved/Logs`.
+
+## Deliverables
+
+### A. Pre-flight + the planted-bug bake (off camera) — `Saved/Generated/followup1_launch_proof.json`
+- Start protocol: `shovel_status`, `is_pie_active`, `list_dirty_packages`, `validate_map`, `toolset.list`,
+  `get_component_details BP_ChallengeCharacter InteractionComponent` (→ `PromptWidgetClass WBP_Prompt_C`, the
+  before-state); read + record the two stale proxy lock files (they are only deleted if a later call is refused
+  on them — see §D).
+- No `Target.cs` edit (see the Shipping facts).
+- New `Saved/Generated/followup1_plant.py` (`--planted | --fixed`): replaces the `ShowPrompt` body in
+  `ChallengeInteractionComponent.cpp` with the Day 5 `.txt` body (asserts the anchor, prints the git diff stat).
+  Run `--planted`.
+- Content half of the bug: `blueprint.set_component_property {asset_path:"/Game/Challenge/Characters/Player/
+  BP_ChallengeCharacter", component_name:"InteractionComponent", property_name:"PromptWidgetClass", value:"None"}`
+  (text import on the native component; "None" for a `TSubclassOf` was suggested on Day 5 but never executed —
+  if it is refused, editor Python `get_default_object(BP_ChallengeCharacter_C).get_interaction_component().
+  set_editor_property('prompt_widget_class', None)`) → `compile_blueprint` → `save_packages` →
+  `get_component_details` read-back (`None`) either way.
+- Bake: Python `unreal.SystemLibrary.quit_editor()` (the MCP server drops) → delete `Binaries/Win64/
+  UnrealEditor-Challenge.patch_*` → PowerShell `Engine\Build\BatchFiles\Build.bat -Target="ChallengeEditor Win64
+  Development" -Target="Challenge Win64 Development" -Project="<uproject>" -WaitMutex` (~50 s, `Result: Succeeded`,
+  log → `followup1_ubt_bake1.log`) → relaunch detached (`Start-Process UnrealEditor.exe "<uproject>"`), poll
+  `/health` (≤ 180 s), ToolSearch reload; if the Claude-side server stays editor-down > 2 min → ask the user for
+  `/mcp` reconnect (Day 10 finding). `challenge.StartTag Campfire` set; `dialogs:[]`.
+- New `Saved/Generated/followup1_record.py` (host, PIL): `--bbox 0 0 3456 1944 --fps 5 --out Saved/Renders/
+  05_CrashFix_raw --stop-file Saved/Generated/followup1_record.stop --max-seconds 1800`; grabs the region, scales
+  to 1920×1080, writes `rec_%05d.jpg` (q 90) + `frames.json {t0_wall, frames:[{i, wall, file}]}`; started with
+  Bash `run_in_background` (it owns no UE process; it exits on the stop file).
+- Editor window → the recorded region: editor Python `ctypes` `EnumWindows` (visible, own pid, title contains
+  "Unreal Editor") → `ShowWindow(hwnd, 9)` (SW_RESTORE — `MoveWindow` is a no-op on a maximized window) →
+  `user32.MoveWindow(hwnd, 0, 0, 3456, 1944, True)` (the Day 14 trick; `ShowWindow(hwnd, 3)` re-maximizes at the
+  end); the same two calls again on the relaunched editor (it comes up maximized from its saved layout). The
+  CrashReportClient dialog centres on the screen (≈ 2148, 1560) → inside the region.
+- Beat log: `Saved/Generated/followup1_take.json` — after every on-camera MCP call a Bash one-liner appends
+  `{beat, wall, note}` (`followup1_beat.py`), the timestamps place the captions.
+
+### B. The take (recorded, uncut) — `followup1_crash_dump_compact.json`, `followup1_crash_dump_full.json`, `followup1_restart_result.json`, `followup1_compile_output.json`, `followup1_smoke_A_report.json`
+1. Recorder running (beat `rec_start`) → `start_pie` → 2 s → `python.execute_script` (`day5_probe_walk.py`) →
+   the overlap → the crash (beat `crash`: the first `shovel_status` that fails). The dialog stays up all take.
+2. `crash_get_dump {compact:true}` → expect `has_fresh_dump true`, `crash_origin "game"`, `top_module
+   "UnrealEditor-Challenge.dll"`, `editor_alive false`, the three project frames (`SetPromptText :7` ← `ShowPrompt
+   :65` ← `HandleOwnerBeginOverlap :129`) → file; `{compact:false}` → the XML `ErrorMessage`
+   (`EXCEPTION_ACCESS_VIOLATION writing address …`) → file (beat `dump`).
+3. Diagnosis with the editor dead: `sed -n` around frame 2's line in the `.cpp`; the fix = `followup1_plant.py
+   --fixed` (the Day 5 body: state + log first, `EnsurePromptWidget()` lazily, warn + return when no class) →
+   `git diff --stat` (beat `fix`).
+4. `crash_restart_editor {}` (no `force`) → expected `restarting true`, `killed_old_pid`, `new_pid`, `ready` →
+   file (beat `restart`). **If refused** (gate text recorded) → detached `Start-Process` relaunch (the Day 5
+   fallback), finding.
+5. Poll `/health` → ToolSearch reload → (user `/mcp` if needed) → MoveWindow the new editor into the region
+   (beat `editor_up`).
+6. `editor.trigger_build {wait:false}` → `get_compile_output` until `last_result "success"`, `patch_applied
+   true` (~15 s) → file (beat `patch`).
+7. Smoke A: `run_pie_smoke` (`day5_smoke_A.json` + `max_samples:5`) → `poll_pie_smoke` → `ok:true` 8/8,
+   `prompt shown: Rest by the fire`, `PromptWidgetClass is not set` observe-only → file (beat `smoke`).
+8. Content half of the fix: `set_component_property {asset_path:"/Game/Challenge/Characters/Player/
+   BP_ChallengeCharacter", component_name:"InteractionComponent", property_name:"PromptWidgetClass",
+   value:"/Game/Challenge/UI/WBP_Prompt.WBP_Prompt_C"}` (the Day 5 call) → `compile_blueprint` → `save_packages`
+   → `get_component_details` read-back (beat `content_fix`).
+9. `start_pie` → the walk → "[E] Rest by the fire" over the HUD → `capture_viewport {include_hud:true}` →
+   `Saved/Screenshots/Challenge/followup1_02_pie_prompt.png` → hold ~3 s (beat `prompt`) → close the dialog
+   (`Stop-Process -Name CrashReportClientEditor`, beat `dialog_closed`) → 3 s → stop file (beat `rec_stop`) →
+   `stop_pie`. One take; a bad take (no crash, a refused dump) is re-run once into `05_CrashFix_raw_take2`, both
+   recorded.
+
+### C. Restore + bake + regressions (off camera) — `followup1_cpp_cycle.json`
+- Python quit → delete `patch_*` → the same two-target `Build.bat` call (`followup1_ubt_bake2.log`,
+  `Result: Succeeded`; `UnrealEditor-Challenge.dll` + `Challenge.exe` timestamps) → relaunch detached → `/health`
+  → reconnect. `git diff --stat Source/` must be **empty** (the planted body is gone, nothing else changed).
+- Smoke B (`day5_smoke.json` + `max_samples:5`, the widget probe) → 8/8; the Day 4 regression (spec path from
+  `day13_suite.json`) → 8/8; `validate_map` clean, `list_errored_blueprints` 0, `list_dirty_packages` 0.
+
+### D. Shipping package + run — `followup1_package.json`, `followup1_package.log`, `followup1_container_list.txt`, `followup1_shipping_run.log`
+- `build_package {configuration:"Shipping", platform:"Win64", output_dir:"<project>/Saved/PackagedShipping",
+  skip_cook_if_possible:true, extra_args:["-pak","-iostore"]}` → `build_status {task_id}` every ~60 s (the
+  editor stays open; UAT builds `Challenge Win64 Shipping` from scratch ≈ 3–5 min, `-iterate` cook ≈ 30–60 s,
+  pak + stage + archive ≈ 30 s) → copy `%LOCALAPPDATA%\Shovel\instances\build-<task>.log`. If the call is refused
+  on the expired Day 13 compile lock ("retry in N sec"), delete that lock file (its TTL passed hours ago; recorded)
+  and retry once. A Shipping compile error (warnings-as-errors on a `check`-only local, an editor-only call) is
+  fixed with the smallest guard and the task re-run (recorded); `Config/DefaultGame.ini` stays `PPBC_Development`
+  (the UAT `-clientconfig` wins — noted).
+- Archive check: `Saved/PackagedShipping/Windows/Challenge/Binaries/Win64/Challenge.exe` size (expect far below
+  the 354 MB Development exe), `Content/Paks/Challenge-Windows.{pak,utoc,ucas}` + `global.utoc/ucas`,
+  `UnrealPak <utoc> -List` line count vs Day 13's 2493 → `followup1_container_list.txt`; total archive size.
+- `Scripts/run_packaged.ps1` gains `-Portal <tag>` (prepends `/Game/Challenge/Maps/L_Valley#<tag>` as the map URL
+  and omits the inert `-ini:` flag) and looks for a log in both `<archive>/Challenge/Saved/Logs` and
+  `%LOCALAPPDATA%\Challenge\Saved\Logs` (none is expected from Shipping — the lookup records that fact and keeps
+  the script correct for a later `Test` package). Run: `pwsh -File Scripts/run_packaged.ps1 -ExePath
+  Saved/PackagedShipping/Windows/Challenge.exe -Portal Camp -Shot followup1_03_shipping_camp -LogName
+  followup1_shipping_run.log -Tab -WaitSeconds 45` → `followup1_03_shipping_camp.png` (the 1280×720 window at the
+  camp meadow with the HUD 100 / 100 — the portal spawn is proven by the picture: `PS_Camp` faces the dummy and
+  the camp props), `followup1_03_shipping_board.png` (Tab → the 14-row board, all Done), process alive at 45 s,
+  `%LOCALAPPDATA%\Challenge\Saved\` created by the run (the user-dir proof), the exe's PE header / file size
+  (a Shipping monolithic exe, no pdb needed). If the portal misses (spawn elsewhere) the fallback is the default
+  spawn + a finding — the run still proves the build. The CommonUI `LogUIActionRouter` error cannot be observed
+  without a log and stays a Day 13 ToDo.
+
+### E. Clips — `Saved/Renders/Shovel_CrashFix_Uncut.mp4`, `Saved/Renders/Shovel_TwoWeeks_30s_v2.mp4`, `followup1_clips.json`, `followup1_montage_v2.json`
+- New `Saved/Generated/followup1_clip_finish.py` (host, PIL): reads `frames.json` + `followup1_take.json`;
+  (1) **uncut**: every recorder frame between `rec_start` and `rec_stop` re-sampled to exactly 5 fps by nearest
+  wall time, captions burned bottom-left (Consolas 40 px on a dark box; one caption per beat with the real values:
+  the dump gate fields, `ShowPrompt` `:65`, the fix in one line, the `crash_restart_editor` reply, the patch time,
+  the 8/8 smoke, the prompt text) → `Saved/Renders/05_CrashFix_uncut/u_%05d.jpg`; (2) **excerpt** (225 frames at
+  30 fps → `Saved/Renders/05_CrashFix/frame_%04d.png`): 0–2.0 s the dialog over the dead editor, 2.0–4.0 s the
+  same frame + the dump caption, 4.0–5.5 s the relaunched editor + the fix / restart / patch caption, 5.5–7.5 s
+  the PIE prompt frame + the smoke caption (held stills — a documentary beat, recorded as such).
+- `Scripts/Blender/montage_vse.py` gains one optional clip key `hold` (`new_image` already holds the first file
+  once, so the first file is appended `hold − 1` more times and every later file `hold` times → a 5 fps source plays
+  at 30 fps; the strip length is asserted = files × hold) — backwards compatible.
+- `blender.run_script` ×2 (the Day 14 call shape, `clear_scene:true`): uncut = one clip `{dir 05_CrashFix_uncut,
+  pattern *.jpg, hold 6}` with `timeout_s:3600` (a 5–10 min take = 9 000–18 000 output frames at Day 14's
+  ~15 frames/s ≈ 10–20 min; the window is trimmed to `rec_start`…`rec_stop` first) → `Shovel_CrashFix_Uncut.mp4` +
+  3 contact stills; v2 (`timeout_s:900`) = orbit
+  (60–284), ability, chase, `05_CrashFix` → `Shovel_TwoWeeks_30s_v2.mp4` (900 frames) + `_v2_f{0001,0226,0451,
+  0676,0900}.png`. Verify: the self-check numbers (frames, 1920×1080, 30 fps), sizes, the stills viewed. `LS_Wrap`
+  keeps the cave as its shot 4 (an in-engine master cannot hold a desktop clip — noted in the log). v1 untouched.
+- Stills for the log: `followup1_01_crash_dialog.png` (the recorder frame at beat `dump`),
+  `followup1_02_pie_prompt.png`, `followup1_03_shipping_camp.png`, `followup1_03_shipping_board.png`,
+  `followup1_04_pie_campfire_end.png`.
+
+### F. End + docs / memory
+- End protocol: `validate_map`, `list_errored_blueprints`, `list_dirty_packages` → `ShowWindow(hwnd, 3)` →
+  `challenge.StartTag Campfire` → `start_pie` → the walk → the prompt on screen → `capture_viewport` →
+  `followup1_04_pie_campfire_end.png`; **PIE stays running at `Campfire`** with the prompt visible (the location
+  of the fixed crash). The board table is not changed (Day 5 and Day 13 stay ✅; no new day).
+- `Docs/challenge-game-pass.md`: a new "### Follow-up 1 — crash clip + Shipping build (2026-09-27)" log after the
+  Day 14 log (deliverables, how it went, the take table with beat timestamps, the restart-gate outcome, the
+  package table, the run table, the clip tables, findings / ToDos); the Day 14 clip notes' "no clip" sentence →
+  a pointer to v2; the claim ledger row 5 receipt → the clip; the protocol paragraphs "**After a crash**" (the
+  `crash_restart_editor {}` outcome under the fixed wrapper) and "**Packaging**" (Shipping: `-ini:` inert, the
+  portal, `bUseLoggingInShipping`, the user-dir saves); Day 13 ToDo 9f marked closed; registry rows (the two mp4s,
+  the Shipping archive, `run_packaged.ps1 -Portal`, `Challenge.Target.cs`, the recorder / finish scripts); the
+  Day 14 ToDo 7 line updated.
+- `Docs/challenge-game-pass-plan.md`: append this section as "# Follow-up 1 execution plan" + "**Outcome**".
+- Memory: `challenge-game-pass-sessions.md` (follow-up 1 done, the remaining roll-up), `shovel-environment-quirks.md`
+  (Shipping facts, the crash-restart gate outcome, the host recorder recipe), `MEMORY.md` hooks.
+
+## Steps (in order)
+0. Pre-flight + plant + `PromptWidgetClass None` + bake 1 + relaunch (§A); recorder script + finish
+   script + `montage_vse.py hold` + `run_packaged.ps1 -Portal` written while the bake runs.
+1. Recorder on, editor resized → the take (§B).
+2. Restore check + bake 2 + regressions (§C).
+3. `build_package` Shipping (§D) — while it runs: `followup1_clip_finish.py` on the take → the uncut frames + the
+   excerpt frames; the `blender.run_script` uncut encode (the Blender worker does not touch UAT).
+4. Shipping archive check + the packaged run (§D).
+5. Montage v2 encode + stills (§E).
+6. End protocol → PIE at `Campfire` (§F).
+7. Docs + memory (§F); append this plan + Outcome to `Docs/challenge-game-pass-plan.md`.
+
+## Verification (what "done" means)
+- `followup1_crash_dump_compact.json` fresh / `game` / `UnrealEditor-Challenge.dll`; `followup1_restart_result.json`
+  (the tool relaunched, or the recorded refusal + fallback); `followup1_compile_output.json` `patch_applied true`;
+  smoke A and B 8/8; the Day 4 regression 8/8; `git diff --stat Source/` empty; the fixed `ShowPrompt` body is what
+  `Binaries/Win64/UnrealEditor-Challenge.dll` was built from (bake 2 log).
+- `Saved/Renders/Shovel_CrashFix_Uncut.mp4` plays the whole take at 30 fps with captions (self-check frames =
+  5 × seconds × 6); `Shovel_TwoWeeks_30s_v2.mp4` 900 frames / 1920×1080 / 30 fps with the crash excerpt as shot 4
+  (contact stills viewed); v1 intact.
+- `Saved/PackagedShipping/Windows/`: a Shipping `Challenge.exe` + pak / IoStore containers; the run screenshot at
+  the camp with the HUD, the Tab board, the process alive at 45 s, the user-dir `Saved` created (no log file — by
+  construction); `followup1_package.json` + the UAT log with `Shipping` in its build line.
+- `validate_map` clean, 0 errored Blueprints, 0 dirty packages; PIE running at `Campfire` with the prompt; docs /
+  plan / memory updated; no git commit.
+
+## Risks / fallbacks
+- **MCP reconnect after each relaunch** (three relaunches: bake 1, the on-camera restart, bake 2): Day 11/13
+  reconnected alone in ~10–80 s, Day 10 needed the user's `/mcp`. The recorder keeps running through the wait (the
+  uncut clip is honest about it; the caption says so if it exceeds a minute).
+- **`crash_restart_editor {}` refused** (gate text differs from Day 5) → detached relaunch, never `force:true`.
+- **The crash does not fire** (an overlap order change since Day 5) → `run_console_command "Challenge.ShowPromptTest"`
+  is the second trigger (same null widget); still nothing → take 2 with the console trigger.
+- **Shipping compile** fails → smallest guard, re-run; the UAT log names the file:line.
+- **Shipping run**: no `-ini:`, no log, no console; the portal picks the start; saves live in the user dir; no
+  firewall prompt is expected (no trace listener in Shipping) — the script's Escape is harmless. A log-bearing
+  package = a `Test` configuration (a follow-up, not this session).
+- **Stale proxy locks** (Day 13's expired compile lock, the old restart lock): a refusal naming them → delete the
+  expired compile lock once, retry; the restart fallback stays the detached `Start-Process`.
+- **Recorder pacing**: 5 fps of a 3456×1944 grab scaled to 1080p ≈ 150 ms per frame; if it falls below 3 fps the
+  finish step still resamples by wall time (held frames).
+- **Scope**: C++ edits = the planted/fixed `ShowPrompt` swap (net zero) + any Shipping guard; no
+  level / content changes beyond `PromptWidgetClass` None → back to `WBP_Prompt_C`; no `git add/commit`; `.md`
+  only under `Docs/`; VRM4U untouched; `QUIT_EDITOR` never through the console; the deny-listed GAS cue actions
+  never called; `crash_restart_editor {force:true}` never used; `x-content-calendar.md` never edited. Disk:
+  ≈ +1.5 GB (archive) + ≈ 0.5 GB (frames); raw renders kept as asked.
+
+**Outcome (2026-09-27)** — both items landed; the deviations from the plan: (1) the recording could not be a screen-region grab (the IDE covered the editor), so the recorder captures the editor window and the Crash Reporter window by handle with `PrintWindow` — cleaner than planned (nothing else is ever in frame) and it showed two things: the Crash Reporter's 96-DPI bitmap sits in a quarter of its window rect (reconstructed in the finish step) and the `[E]` prompt widget is absent from those frames although the HUD is (the excerpt uses the `capture_viewport` still); (2) `crash_restart_editor {}` **worked** — no fallback, no `force`; (3) `build_package` failed twice on UBT's Live Coding gate with the editor open and needed `-skipbuildeditor`; the logging choice was already withdrawn at planning time (unique build environment refused on an installed engine), so the Shipping run is verified by the screenshot, the Tab board and process survival; (4) the montage script's `hold` and the run script's `-Portal` landed as planned; the two-target UBT bake now yields a 3.7 MB Development `Challenge.exe` (unexplained, recorded). Delivered: `Saved/Renders/Shovel_CrashFix_Uncut.mp4` (352 s) and `Shovel_TwoWeeks_30s_v2.mp4` (shot 4 = the crash fix; v1 kept), `Saved/PackagedShipping/Windows` (914 MB, `Challenge-Win64-Shipping.exe` 180 MB), smokes A / B / Day 4 8/8, `git diff Source/` empty, `validate_map` clean, PIE at `Campfire` with the prompt; no commit.

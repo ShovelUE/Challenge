@@ -98,13 +98,23 @@ def build_and_render():
             raise RuntimeError("clip %s: no frames in %s" % (clip["name"], clip["dir"]))
         strip = strips.new_image(name=clip["name"], filepath=files[0], channel=1, frame_start=frame,
                                  fit_method=clip.get("fit", "FILL"))
+        # optional `hold`: every source image is held for `hold` output frames (a 5 fps screen recording played at
+        # 30 fps = 6); new_image() already holds the first file once, so it gets hold-1 extra elements
+        hold = max(1, int(clip.get("hold", 1)))
+        for _ in range(hold - 1):
+            strip.elements.append(os.path.basename(files[0]))
         for f in files[1:]:
-            strip.elements.append(os.path.basename(f))
-        strip.frame_final_duration = len(files)
-        clip_records.append({"name": clip["name"], "files": len(files), "first": os.path.basename(files[0]),
-                             "last": os.path.basename(files[-1]), "frame_start": frame})
-        frame += len(files)
-        _report(progress, 0.1 + 0.2 * (i + 1) / max(1, len(inp["clips"])), "strip %s: %d frames from %d" % (clip["name"], len(files), clip_records[-1]["frame_start"]))
+            for _ in range(hold):
+                strip.elements.append(os.path.basename(f))
+        length = len(files) * hold
+        if len(strip.elements) != length:
+            raise RuntimeError("clip %s: %d strip elements, expected %d (%d files x hold %d)" % (
+                clip["name"], len(strip.elements), length, len(files), hold))
+        strip.frame_final_duration = length
+        clip_records.append({"name": clip["name"], "files": len(files), "hold": hold, "frames": length,
+                             "first": os.path.basename(files[0]), "last": os.path.basename(files[-1]), "frame_start": frame})
+        frame += length
+        _report(progress, 0.1 + 0.2 * (i + 1) / max(1, len(inp["clips"])), "strip %s: %d frames (%d files x hold %d) from %d" % (clip["name"], length, len(files), hold, clip_records[-1]["frame_start"]))
 
     total = frame - 1
     scene.frame_start = 1
