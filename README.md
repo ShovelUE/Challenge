@@ -9,6 +9,12 @@ Each day added one feature to a single growing game, and each feature was checke
 before it counted as done. The full day-by-day log, including what broke and how it was fixed, is in
 [`Docs/challenge-game-pass.md`](Docs/challenge-game-pass.md).
 
+| | | | |
+|---|---|---|---|
+| <img src="Docs/screens/day14_02_orbit_f180.jpg" alt="Valley orbit from the final trailer"> | <img src="Docs/screens/day11_03_pie_melee.jpg" alt="Bandit melee"> | <img src="Docs/screens/day8_05_pie_cave_inside.jpg" alt="Inside the cave"> | <img src="Docs/screens/day12_07_pie_ranger_talk.jpg" alt="Ranger at the campfire"> |
+
+Screenshots from every day of development are in [`Docs/screens/`](Docs/screens/README.md).
+
 ## What's in the game
 
 - **Foggy alpine valley.** A 2 km World Partition landscape (`L_Valley`) that was sculpted, eroded and
@@ -61,7 +67,7 @@ Claude Code in the repo root, and the `shovel` tools connect to the running edit
 | `Source/Challenge/` | C++ game module: `AI`, `Characters`, `Core`, `GAS`, `Interaction`, `Save`, `UI`, `Data`, `Editor` |
 | `Content/Challenge/` | Game assets: maps, Blueprints, AI, GAS, UI, terrain, cinematics, audio, generated assets |
 | `Scripts/` | Heightmap generators, audio synthesis, TTS, Blender and UE helper scripts, packaged-build runner |
-| `Docs/` | Day-by-day log, the master plan, and the consolidated Shovel findings |
+| `Docs/` | Day-by-day log, the master plan, the consolidated Shovel findings, and `screens/` (dev screenshots) |
 
 ## Docs
 
@@ -69,6 +75,7 @@ Claude Code in the repo root, and the `shovel` tools connect to the running edit
 - [`Docs/challenge-game-pass-plan.md`](Docs/challenge-game-pass-plan.md) is the 14-day master plan.
 - [`Docs/shovel-findings-upstream.md`](Docs/shovel-findings-upstream.md) lists every Shovel defect and
   workaround hit along the way.
+- [`Docs/screens/`](Docs/screens/README.md) has 2–4 screenshots per dev day, taken in the editor and in PIE.
 
 ---
 
