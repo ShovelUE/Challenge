@@ -5,7 +5,7 @@ description: Use when working with Unreal Engine UI via Shovel MCP — creating 
 
 # Unreal UI Workflows
 
-**141 actions** via `ui_query()`: 79 always-on + 62 CommonUI (plugin-conditional). Discover: `shovel_discover({ namespace: "ui" })`. CommonUI only: `shovel_discover({ namespace: "ui", category: "CommonUI" })`. Always-on: Widget CRUD (8), Slot (3), Templates (8), Styling (6), v1 Animation (5 — `create_animation` + `add_animation_keyframe` `[DEPRECATED]`; prefer `create_animation_v2`), v2 Animation hoisted (5), Bindings (4), Settings scaffolds (5), Accessibility (4), Hoisted Design Import (5), EffectSurface (10), **Spec Builder (3 — `build_ui_from_spec`, `dump_ui_spec_schema`, `dump_ui_spec`)**, **Capture (1 — `capture_widget`)**, Type Registry diagnostic (1), GAS attribute binding (4 — `bind_widget_to_attribute`, `unbind_widget_attribute`, `list_attribute_bindings`, `clear_widget_attribute_bindings`; registered into `ui` from MonolithGAS; EDITOR/PIE ONLY — not in packaged builds, ship a native HUD base class), Sound ingest (1 — `import_sound_from_bytes`), Menus + variables + widget identity (6 — `build_menu_from_spec`, `add_widget_variable`, `list_widget_property_enums`, `set_widget_is_variable`, `rename_widget`, `dump_blueprint_compile_log`).
+**141 actions** via `ui_query()`: 79 always-on + 62 CommonUI (plugin-conditional). Discover: `shovel_discover({ namespace: "ui" })`. CommonUI only: `shovel_discover({ namespace: "ui", category: "CommonUI" })`. Always-on: Widget CRUD (8), Slot (3), Templates (8), Styling (6), v1 Animation (5 — `create_animation` + `add_animation_keyframe` `[DEPRECATED]`; prefer `create_animation_v2`), v2 Animation hoisted (5), Bindings (4), Settings scaffolds (5), Accessibility (4), Hoisted Design Import (5), EffectSurface (10), **Spec Builder (3 — `build_ui_from_spec`, `dump_ui_spec_schema`, `dump_ui_spec`)**, **Capture (1 — `capture_widget`)**, Type Registry diagnostic (1), GAS attribute binding (4 — `bind_widget_to_attribute`, `unbind_widget_attribute`, `list_attribute_bindings`, `clear_widget_attribute_bindings`; registered into `ui` from MonolithGAS; runtime extension ships in Runtime module `MonolithGASRuntime` → works in packaged builds too), Sound ingest (1 — `import_sound_from_bytes`), Menus + variables + widget identity (6 — `build_menu_from_spec`, `add_widget_variable`, `list_widget_property_enums`, `set_widget_is_variable`, `rename_widget`, `dump_blueprint_compile_log`).
 
 **Offscreen widget→PNG (v0.16, `editor` namespace):** besides `ui.capture_widget`, `editor_query("capture_scene_preview", {asset_type:"widget", asset_path, scale?})` renders a Widget Blueprint to PNG in an offscreen world (optional `scale`, transparent background) — handy for thumbnailing menus/HUDs without entering PIE.
 
@@ -24,10 +24,10 @@ description: Use when working with Unreal Engine UI via Shovel MCP — creating 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | **Widget CRUD (8)** | | |
-| `create_widget_blueprint` | `save_path`, `parent_class`?, `root_widget`? | Create new WBP |
+| `create_widget_blueprint` | `save_path`, `parent_class`?, `root_widget`?, `editor_utility`? | Create new WBP. `editor_utility:true` → Editor Utility Widget BP (default parent `EditorUtilityWidget`; auto-on when parent derives from it). Returns `asset_class`, `editor_utility` |
 | `get_widget_tree` | `asset_path` | Full hierarchy as JSON |
 | `get_live_widget_tree` | `root_widget_name`?, `include_runtime_fields`?, `max_depth`? | **PIE.** What's actually on screen: live text, cached geometry, effective visibility |
-| `add_widget` | `asset_path`, `widget_class`, `widget_name`?, `parent_name`? (alias `parent`), `anchor_preset`?, `position`?, `size`? | Add widget to panel |
+| `add_widget` | `asset_path`, `widget_class`, `widget_name`?, `parent_name`? (alias `parent`), `anchor_preset`?, `position`?, `size`?, `save`? | Add widget to panel. Compiles, but only on disk with `save:true` (`saved`) |
 | `remove_widget` | `asset_path`, `widget_name` | Remove from tree |
 | `set_widget_property` | `asset_path`, `widget_name`, `property_name`, `value` | Set any UPROPERTY. `value` is `any` — send real JSON |
 | `compile_widget` | `asset_path` | Compile WBP |
@@ -37,7 +37,7 @@ description: Use when working with Unreal Engine UI via Shovel MCP — creating 
 | `set_anchor_preset` | `asset_path`, `widget_name`, `preset` | Named anchor preset |
 | `move_widget` | `asset_path`, `widget_name`, `new_parent_name` | Reparent widget |
 | **Templates (8)** | | |
-| `create_hud_element` | `asset_path`, `element_type` | crosshair, health_bar, ammo_counter, stamina_bar, interaction_prompt, damage_indicator, compass, subtitles, flashlight_battery |
+| `create_hud_element` | `asset_path`, `element_type`, `save`? | crosshair, health_bar, ammo_counter, stamina_bar, interaction_prompt, damage_indicator, compass, subtitles, flashlight_battery. `save:true` writes to disk (`saved`) |
 | `create_menu` | `save_path`, `menu_type`, `buttons`? | main_menu, pause_menu, death_screen, credits |
 | `create_settings_panel` | `save_path`, `tabs`? | Tabbed settings (graphics, audio, controls, gameplay, accessibility) |
 | `create_dialog` | `save_path`, `title`?, `body`?, `confirm_text`?, `cancel_text`? | Confirmation dialog |
@@ -64,10 +64,12 @@ description: Use when working with Unreal Engine UI via Shovel MCP — creating 
 | `setup_list_view` | `asset_path`, `list_widget_name`, `entry_widget_class`?, `entry_height`? | Configure ListView/TileView |
 | `get_widget_bindings` | `asset_path` | All property bindings |
 | **Settings & Save Scaffolding (5)** | | |
-| `scaffold_game_user_settings` | `class_name`, `module_name`, `features`? | UGameUserSettings subclass C++ |
-| `scaffold_save_game` | `class_name`, `module_name`, `properties`? | ULocalPlayerSaveGame subclass C++ |
-| `scaffold_save_subsystem` | `class_name`, `module_name`, `save_game_class` | Save management subsystem C++ |
+| `scaffold_game_user_settings` | `class_name`, `module_name`, `features`?, +layout opts | UGameUserSettings subclass C++ |
+| `scaffold_save_game` | `class_name`, `module_name`, `properties`?, `base_class`?, `log_category`?, +layout opts | `base_class`: `LocalPlayerSaveGame` (default, engine versioning) \| `SaveGame` (plain USaveGame, scaffold stamps `SavedDataVersion` in `Serialize`) |
+| `scaffold_save_subsystem` | `class_name`, `module_name`, `save_game_class`, `save_game_header`?, `log_category`?, +layout opts | Save management subsystem C++. `save_game_header` default = save class header in same subfolder/layout |
 | `scaffold_audio_settings` | `categories`? | Audio settings wiring info |
+
+Scaffold layout opts (3 file scaffolds above): `subfolder` (relative, no `..`/absolute), `layout`: `flat` (default, .h+.cpp in `Source/<Module>[/<sub>]`) \| `public_private` (.h → `Public/<sub>`, .cpp → `Private/<sub>`, .cpp includes `"<sub>/<Name>.h"`), `overwrite` (default false; refuses if .h OR .cpp exists). Module dir must exist. Response: `header_path`, `cpp_path`, `files_written[]`, `include_path`, `layout`, `overwritten`. `log_category` default = `DEFINE_LOG_CATEGORY_STATIC(Log<Class>, Log, All)` in the .cpp (not LogTemp); a given name is used verbatim (must be visible to the .cpp).
 | `scaffold_input_remapping` | `actions`? | Keybinding remapping setup |
 | **Accessibility (4)** | | |
 | `scaffold_accessibility_subsystem` | `class_name`, `module_name` | Accessibility settings subsystem C++ |
@@ -91,7 +93,7 @@ description: Use when working with Unreal Engine UI via Shovel MCP — creating 
 | **Diagnostics** | | |
 | `dump_property_allowlist` | — | Dump the property allowlist that bounds what `set_*` actions are willing to write — handy when an unexpected "property not allowed" error fires. |
 | **Capture (1)** | | |
-| `capture_widget` | `asset_path`, `width`?, `height`?, `widget_name`?, `output_path`?, `as_base64`?, `force_render`? | Render WBP→PNG **offscreen, no PIE** + return compile errors/warnings. Compiles first; skips render on compile errors unless `force_render`. Size: omit width/height → widget desired size (fallback 1280×720). Returns `saved_path` (Saved/Screenshots/Shovel/ by default); `as_base64` adds `image_base64`. Use to visually verify UMG. Screen-space only — world-space WidgetComponents use `editor.capture_viewport`. |
+| `capture_widget` | `asset_path`, `width`?, `height`?, `widget_name`?, `output_path`?, `as_base64`?, `force_render`? | Render WBP→PNG **offscreen, no PIE** + return compile errors/warnings. Compiles first; skips render on compile errors unless `force_render`. Size: omit width/height → widget desired size (fallback 1280×720). Returns `saved_path` (Saved/Screenshots/Shovel/ by default); `as_base64` adds `image_base64`. Use to visually verify UMG. Screen-space only — world-space WidgetComponents use `editor.capture_viewport`. Relative `output_path` resolves against the project dir. |
 
 ### Menus, variables + widget identity (always-on)
 
@@ -128,7 +130,9 @@ Struct shapes accepted:
 | Margin | `20` (uniform), `[l,t,r,b]`, `{left,top,right,bottom}`, `"l,t,r,b"` — plus any of these as a JSON *string* |
 | Vector4 | `[x,y,z,w]`, `{x,y,z,w}`, `"x,y,z,w"` — plus stringified forms |
 | Vector2D | `[x,y]`, `{x,y}`, `"x,y"` |
-| LinearColor | `#RRGGBB` / `#RRGGBBAA`, `{r,g,b,a}`, `[r,g,b,a]` |
+| LinearColor / SlateColor | `#RRGGBB` / `#RRGGBBAA`, `{r,g,b,a}`, `[r,g,b,a]`, `"r,g,b[,a]"`, UE text `"(R=1,G=0.5,B=0,A=1)"` or `"(SpecifiedColor=(R=..,G=..,B=..,A=..))"`. Anything else is an error, never a silent `(0,0,0,0)` |
+
+`build_ui_from_spec` colors (`fontColor`, `background`, `borderColor`, `solidColor`) take the same: `#hex`, `"r,g,b,a"`, `{r,g,b,a}` object or `[r,g,b,a]` (linear 0..1).
 
 String coercion exists because the proxy/CLI serialise nested params to text. Malformed lists are
 rejected, not zero-filled: `"-"`, `"+"`, `"."` and `"1,,2,3,4"` all error.
@@ -164,7 +168,7 @@ Assert on those instead of reading pixels. `count:0` with a `note` distinguishes
 The classic beginner-game HUD (bound score, countdown timer, end screen, restart). Widget assets are `ui_query`; the runtime wiring is `blueprint.add_node` in the GameMode/PlayerController/HUD BP — see [unreal-blueprints](../unreal-blueprints/SKILL.md).
 
 1. **Widget:** `create_widget_blueprint({ save_path: "/Game/UI/WBP_HUD" })` → `add_widget` a Canvas + `TextBlock` (anchor `top_right` for a timer, `top_left` for score).
-2. **Show it at runtime:** in GameMode `BeginPlay`, author `Create Widget` + `Add to Viewport` (`blueprint.add_node` CallFunction). Promote the widget to a variable to update it later.
+2. **Show it at runtime:** in GameMode `BeginPlay`, author `blueprint.add_node({ node_type:"CreateWidget", widget_class:"/Game/UI/WBP_HUD" })` (typed ReturnValue + expose-on-spawn pins; NOT CallFunction — `WidgetBlueprintLibrary::Create` is internal-only) + `Add to Viewport` (CallFunction `AddToViewport` on the ReturnValue). Promote the widget to a variable to update it later.
 3. **Bind text:** mark the Text "Is Variable"; drive it with `Set Text (Text)` from a score/time var, building the string with `FormatText`/Append (`blueprint.add_node`).
 4. **Countdown:** a `Time` int var + `Set Timer by Event` (looping, 1.0s) that decrements it; `Branch` on `Time <= 0` → lose. A separate `bGameOver` bool gates the loop.
 5. **End screen:** a `WBP_EndScreen` with centered text + a `Button`. On the button's `On Clicked`, author `Open Level` (the `GameplayStatics::OpenLevel` node — NOT `editor.open_level`, which is editor-only) to restart the current level.

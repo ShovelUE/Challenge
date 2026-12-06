@@ -27,19 +27,20 @@ Async functional-test harness: loads a map (optional; omit `map` for the current
 
 ### `sample_spec` — what to sample (superset of legacy `sample_vars`)
 
-Array of `{name, source?, root?, path?/attribute?/key?, interval?, required?, retain_json?}`.
+Array of `{name, source?, root?, path?/attribute?/key?, interval?, required?, retain_json?, reresolve_on_destroy?}`.
 
 - `source` (inferred if omitted): `anim` (AnimInstance var) · `property` (any UPROPERTY, walks `Component.Field` + struct + object hops) · `gas` (attribute) · `blackboard` (BB key). Inference: `attribute`→gas, `key`→blackboard, dotted `path`/`root`→property, else anim.
 - `root` grammar: `pawn` (default) · `anim` · `controller` · `player_controller` · `player_pawn` · `player_state` · `game_state` · `game_mode` · `actor:<label-or-name-substr>` · `actor_class:<class-substr>`.
 - **Blueprint struct members are addressed by their AUTHORED name** — `path:"Movement.Speed"` where `Movement` is a variable of a UserDefinedStruct. UDS fields carry a `_<index>_<GUID>` suffix on their internal name, so this is the one read editor Python cannot do. Same for `mesh.get_actor_runtime_state`'s `properties` and `blueprint.set_property_at_path`.
 - Anim-instance vars are reachable from a non-`anim` root too: `path:"Mesh.AnimScriptInstance.<Var>"` walks the component then the object hop.
 - Typed & canonical: bool / number / string(enum name + numeric shadow) / vector / rotator. Address vector parts by selector suffix in `expect`: `vel.x`, `vel.len`; GAS base value: `hp.base`.
+- Destroyed root (pawn dies) → latches `unresolved`, `reason:"root_destroyed"` for the rest of the run (fails `sample_ok`; `strict_specs` → error). Respawn tests: `reresolve_on_destroy:true` → re-resolves from the `root` token instead (ticks before respawn hold last value, no latch); for `pawn`/`anim`/`controller`/`player_pawn` also follows re-possession onto a new pawn. `sample_resolution[]` then carries `reresolve_count` (+ `root_lost:true` if still dead at report time).
 - `required` defaults **true** for `sample_spec` entries, **false** for legacy `sample_vars` (back-compat).
 - The three legacy anim defaults (`GroundSpeed`/`bShouldMove`/`DesiredYawDelta`) are injected ONLY when `sample_vars` is absent AND no `sample_spec` is given. Supplying `sample_spec`, or `sample_vars:[]`, suppresses them — on a pawn with no AnimInstance they latch `unresolved` and clutter `sample_resolution` with entries you never asked for.
 
 Every spec gets a resolution verdict in `sample_resolution[]` — `state: resolved | unresolved`, `read_ok`, `error`, `reason`. An unresolvable/typo'd path **latches unresolved with a concrete error and fails `sample_ok`** — it never silently vanishes (the whole reason this exists). `var_summary` keeps legacy fields (`type`/`min`/`max`/`last`) plus `duty_cycle`/`transitions`/`ever_true`/`first_true_t`/…
 
-Cadence: `sample_interval` (native anim/property, default `0` = every tick) · `dispatch_interval` (gas/blackboard JSON-marshalled, default `0.1` = 10 Hz, held values still time-integrated). `max_samples` caps retained rows (accumulators stay authoritative). `resolve_grace_seconds` (default 2) lets late-spawned actors resolve before latching.
+Cadence: `sample_interval` (native anim/property, default `0` = every tick) · `dispatch_interval` (gas/blackboard JSON-marshalled, default `0.1` = 10 Hz, held values still time-integrated). `max_samples` caps retained rows (accumulators stay authoritative). `poll_pie_smoke`/`stop_pie_smoke` `report:"compact"` omits the `samples` rows entirely (default `"full"`) — keeps a ~450-sample report inline instead of >80 kB. `resolve_grace_seconds` (default 2) lets late-spawned actors resolve before latching.
 
 ### `expect` — declarative assertions (harness is the oracle)
 
@@ -47,10 +48,10 @@ Flat array, implicit AND, one operator per entry. The harness returns pass/fail 
 
 | Family | Ops |
 |--------|-----|
-| Compare | `eq` `neq` `gt` `gte` `lt` `lte` `between` `contains` (+ `tolerance`, `when`: `always`(default)`/ever/never/final/initial`) |
+| Compare | `eq` `neq` `gt` `gte` `lt` `lte` `between` `contains` (+ `tolerance`, `when`: `always`(default)`/ever/never/final/initial`). `between` takes `min`+`max` (or `value:[min,max]`); a row missing both is refused up front. `initial` = the FIRST evaluated sample only |
 | Temporal | `becomes_true_within` `becomes_within` `stays_true_for` `stays_within_for` `time_in_state` |
 | Structural | `transitions` `rising_edges` `falling_edges` `duty_cycle` `monotonic` `stable` |
-| Ordering | `before` `before_or_same` (cross-var first-occurrence, `max_gap`) |
+| Ordering | `before` `before_or_same` (cross-var first-occurrence, `min_gap`/`max_gap`). `event`/`other_event`: `true` `false` `change` `reaches` (+ `value`/`other_value`). Any other token = reaches that value: `{op:"before",var:"state",event:"Patrol",other_var:"state",other_event:"Chase"}`. `value`/`other_value` alone imply reaches. Numbers match within `tolerance`; enums by name or int; bools by true/false |
 | Log | `no_error` |
 
 Per-entry modifiers: `id` (auto `e0`…, echoed in `expectations_failed`) · `severity` (`error` feeds `ok`; `warn` reports only) · `window:{from,to}` (skip settle time) · `describe`.
@@ -150,10 +151,10 @@ These make debug data that normally only paints on screen **agent-readable as te
 
 Only for questions with no typed answer: is the lighting right, does the material read correctly, is the VFX playing, is the layout/framing right. Keep it cheap and honest:
 
-- `editor.capture_viewport` with `include_hud:false` ≈ 100 ms (bare SceneColor, no Slate wait). `true` composites UMG/HUD. It returns `capture_validity:{captured_ok, uniform_frame, mean_luma}` — a hidden editor / no active level viewport still writes a perfectly valid ALL-BLACK png, so check `captured_ok` before reading anything into the image.
-- **Confirm the frame is real.** In PIE, check `viewport_type:"pie"` (an `"editor"` fallback is a different frame — see `unreal-debugging`). The PIE capture paths (`run_pie_smoke` / `capture_pie_movement_clip`) roll up `capture_validity.captured_ok` — a uniform/all-black (unrendered) frame flips it false. An unchecked black frame "passes" silently.
+- `editor.capture_viewport` with `include_hud:false` ≈ 100 ms (bare SceneColor, no Slate wait). `true` composites UMG/HUD. Fixed-size frame from an odd-aspect docked viewport: `resolution:[1280,720], fit:"letterbox"|"crop"` (default `stretch` distorts — except with `include_hud`, where omitted `fit` = `letterbox`; see `fit`/`content_rect` in the result). It returns `capture_validity:{captured_ok, uniform_frame, mean_luma}` — a hidden editor / no active level viewport still writes a perfectly valid ALL-BLACK png, so check `captured_ok` before reading anything into the image.
+- **Confirm the frame is real.** In PIE, check `viewport_type:"pie"` (an `"editor"` fallback is a different frame — see `unreal-debugging`). The PIE capture paths (`run_pie_smoke` / `capture_pie_movement_clip`) roll up `capture_validity.captured_ok` — a uniform/all-black (unrendered) frame flips it false; so does a clip missing frames (`frame_shortfall`, `shortfall_reason`). An unchecked black frame "passes" silently.
 - To frame the subject, use `run_pie_smoke`'s `view_target_actor` / `capture_pie_movement_clip`, not `move_camera` (editor-only, ignored in PIE).
-- UMG in a clip: `capture_pie_movement_clip` frames are scene-only by default — UI work comes back as an empty scene. Pass `include_ui:true` to composite PIE Slate/UMG + debug HUD into every frame (validity verdict still applies).
+- UMG in a clip: `capture_pie_movement_clip` frames are scene-only by default — UI work comes back as an empty scene. Pass `include_ui:true` to composite PIE Slate/UMG + debug HUD into every frame (validity verdict still applies). Fixed-size clip frames: `resolution:[w,h]` + `fit` (same modes as `capture_viewport`; default `letterbox` with `include_ui`).
 
 ### When the user ASKS for screenshots
 
@@ -220,7 +221,7 @@ mesh.query_raycast({ start:[...], end:[...], world:"pie" })   // hits the LIVE g
 - **A paused PIE no longer fakes a pass.** It used to: elapsed time accrued on the wall clock, scheduled input fired, and the session completed on schedule reporting plausible numbers about a frozen world. Now the game clock stops with it and the wall watchdog ends the run as an error.
 - **Vacuous truth guarded.** A zero-sample session FAILS an `always` error-expectation (`no_samples`), it does not pass on nothing. An empty `window` fails the same way.
 - **`severity:"warn"` never fails `ok`** — it reports under `warned`. Use it for report-only observations; use `error` (default) for gates.
-- **The smoke PIE is not yours to drive from outside.** `editor.is_pie_active` reports `owner:"smoke"` + `session_id` when a session owns it; that PIE ends when the session's `duration` elapses. Put in-session actions in `input_events` / `probe_scripts` / `stages`.
+- **The smoke PIE is not yours to drive from outside.** `editor.is_pie_active` reports `owner:"smoke"` + `session_id` when a session owns it; that PIE ends when the session's `duration` elapses. Put in-session actions in `input_events` / `probe_scripts` / `stages`. Probe/stage python shares `__main__` unless the entry sets `isolated_namespace:true`.
 - **Thresholds are strict on kind and echoed back.** If an assertion's verdict surprises you, read the entry's `value`/`value_kind`/`selector` — that is what it actually compared against.
 
 ## See also

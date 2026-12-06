@@ -5,7 +5,7 @@ description: Use when inspecting or editing Unreal animation assets via Shovel M
 
 # Unreal Animation Workflows
 
-**206 actions** via `animation_query()`. Discover: `shovel_discover({ namespace: "animation" })`. Motion-matching + IK-retarget + state-machine authoring pack added (upstream v0.18.1). Chooser tables live in the separate `chooser` namespace (`chooser_query`).
+**230 actions** via `animation_query()`. Discover: `shovel_discover({ namespace: "animation" })`. Motion-matching + IK-retarget + state-machine authoring pack added (upstream v0.18.1). Chooser tables live in the separate `chooser` namespace (`chooser_query`).
 
 ## Key Parameters
 
@@ -62,6 +62,27 @@ description: Use when inspecting or editing Unreal animation assets via Shovel M
 | `get_compatible_skeletons` | `asset_path` | List skeletons declared compatible (`USkeleton::CompatibleSkeletons`) |
 | `add_compatible_skeleton` | `asset_path`, `compatible_with`, `save`? | Declare another skeleton compatible (play its anims without retargeting) |
 | `remove_compatible_skeleton` | `asset_path`, `compatible_with`, `save`? | Remove from the compatibility list |
+| **Skeleton slots / blend profiles / curve metadata** (all take `skeleton_path`, writes take `save`?) | | |
+| `get_skeleton_slots` | `skeleton_path` | Slot groups + slots |
+| `add_skeleton_slot` / `remove_skeleton_slot` | `slot_name`, `group_name`? | Add slot (group optional, created if new) / remove slot or a whole empty group |
+| `set_slot_group` | `slot_name`, `group_name` | Move slot to group |
+| `get_blend_profiles` | `profile`? | Profiles + per-bone scales |
+| `create_blend_profile` | `name`, `mode`? | `mode`: `time_factor` / `weight_factor` (default) / `blend_mask` |
+| `set_blend_profile_bones` | `profile`, `bones`?, `clear`?, `mode`? | `bones[]` = `{bone, scale, recurse?, remove?}` |
+| `remove_blend_profile` | `profile` | Delete profile |
+| `get_skeleton_curve_metadata` | `curve`? / `curves`? | Material/morph flags, linked bones, max LOD (names-only list: `get_skeleton_curves`) |
+| `add_skeleton_curve` / `remove_skeleton_curve` | `curve` or `curves[]`, `material`?, `morph_target`? | Register/unregister curve names on the skeleton |
+| `set_skeleton_curve_metadata` | `curve`, `material`?, `morph_target`?, `linked_bones`?, `max_lod`?, `create_if_missing`? | Edit metadata |
+| **Sequence curves (bulk)** | | |
+| `copy_sequence_curves` | `source`, `targets`? / `target_folder`?, `curves`?, `overwrite`?, `retime`?(`none`/`scale`), `dry_run`?, `save`? | Copy float curves from one AnimSequence to many; existing curves kept unless `overwrite` |
+| `audit_sequence_curves` | `assets`? / `folder`?, `recursive`?, `required_curves`?, `reference`?, `only_failing`? | Missing/empty required float curves per sequence (`reference` seq's curve set = required) |
+| **Physics asset building** (`asset_path` = PhysicsAsset) | | |
+| `create_physics_asset` | `skeletal_mesh`, `asset_path`, `geom_type`?, `body_params`?, `assign_to_mesh`? | Auto-generate bodies+constraints like editor Create Physics Asset. Not assigned to mesh unless `assign_to_mesh` |
+| `add_physics_body` | `bone`, `geom_type`?(capsule/sphere/box/single_convex_hull/multi_convex_hull), `body_params`?, `skeletal_mesh`? | Body fitted to verts skinned to bone; constraint to nearest physical ancestor, re-parents descendants' constraints |
+| `remove_physics_body` | `bone` | Removes body + its constraints |
+| `add_physics_constraint` | `bone_a`(child), `bone_b`(parent), `constraint_name`?, `disable_collision`?(true) | Joint frame snaps to child |
+| `remove_physics_constraint` | `constraint_index` / `constraint_name` / `bone_a`+`bone_b` | Pair collision left as is |
+| `set_body_collision` | `body_a`, `body_b`, `enabled` | Collision-disable table |
 | **IKRig** | | |
 | `get_ikrig_info` | `asset_path` | Solvers, goals, chains, skeleton |
 | `add_ik_solver` | `asset_path`, `solver_type`, `root_bone`?, `goals`? | Add solver + goals. `solver_type`: alias (`fbik`/`fullbodyik`, `limb`, `pole`, `bodymover`, `settransform`, `stretchlimb`) or exact struct name (`IKRigFullBodyIKSolver`). Solvers are STRUCTS -- no `/Script/IKRig.` path. Unknown value returns the available list |
@@ -71,6 +92,13 @@ description: Use when inspecting or editing Unreal animation assets via Shovel M
 | `get_control_rig_info` | `asset_path`, `element_type`? | Hierarchy -- bones, controls, nulls |
 | `get_control_rig_variables` | `asset_path` | Animatable controls and BP variables |
 | `add_control_rig_element` | `asset_path`, `element_type`, `name`, `parent`?, `control_type`?, `animatable`?, `transform`? | Add bone/control/null |
+| `get_control_rig_graph` | `asset_path`, `graph_name`? | RigVM nodes, pins, links |
+| `add_control_rig_node` | `asset_path`, `struct_path`, `node_name`?, `method_name`?, `position_x`?/`position_y`?, `pin_defaults`? | Rig unit node (e.g. `RigUnit_SetTransform`) |
+| `connect_control_rig_pins` | `asset_path`, `source_pin`, `target_pin` | Dot paths `Node.Pin` |
+| `remove_control_rig_node` | `asset_path`, `node_name`, `graph_name`? | Node + its links |
+| `break_control_rig_link` | `asset_path`, `source_pin`+`target_pin` OR `pin`, `graph_name`? | One link, or every link on `pin` |
+| `set_control_rig_pin_default` | `asset_path`, `pin_path`, `value`, `graph_name`?, `resize_arrays`? | UE text import format: `1.5`, `(X=1,Y=2,Z=3)`, `(Type=Bone,Name="root")` |
+| `add_control_rig_variable` | `asset_path`, `name`, `type`, `default`?, `is_public`?, `is_read_only`? | Member var; compiles rig. `type`: bool/float/double/int32/FString/FName/FText/vector/vector2d/rotator/quat/transform/linearcolor/rigelementkey/struct-or-enum path |
 | **State Machine Authoring (v0.18.1)** | | |
 | `create_state_machine` / `build_state_machine` | `asset_path`, `machine_name`, ... | New SM in AnimGraph; `build_` does states+transitions from one spec |
 | `get_transition_rule` | `asset_path`, `machine_name`, `from_state`, `to_state` | Read transition rule (complements `set_transition_rule`) |
@@ -121,8 +149,8 @@ description: Use when inspecting or editing Unreal animation assets via Shovel M
 | **Anim-node bindings** | | |
 | `get_anim_node_function_bindings` | `asset_path`, `node_id`?, `graph_name`? | Read On Initial Update / Become Relevant / Update bindings. Omit `node_id` to list every bound node |
 | `set_anim_node_function_binding` | `asset_path`, `node_id`, `binding` (`initial_update`/`become_relevant`/`update`), `function_name`?, `function_class`?, `allow_non_thread_safe`?, `recompile`? | Bind/clear. Signature-checked; **non-thread-safe is a hard reject** unless overridden. Empty `function_name` clears |
-| `get_anim_node_pin_bindings` | `asset_path`, `node_id`?, `graph_name`? | Read per-pin property-access bindings |
-| `set_anim_node_pin_binding` | `asset_path`, `node_id`, `pin`, `path`?, `recompile`? | Bind a pin to a property-access path (string array). Empty `path` clears. Bootstraps the binding object on previously-unbound nodes |
+| `get_anim_node_pin_bindings` | `asset_path`, `node_id`?, `graph_name`? | Read per-pin property-access bindings; each has `array_index` (-1 whole property, >=0 element) |
+| `set_anim_node_pin_binding` | `asset_path`, `node_id`, `pin`, `path`?, `array_index`?, `recompile`? | Bind a pin to a property-access path (string array). Empty `path` clears. Bootstraps the binding object on previously-unbound nodes. Array-element pins (`BlendWeights_2`) get `array_index` from pin suffix (`_2`→2); explicit `array_index` must match it (mismatch or `-1` on an element pin = error). Whole-array pin: `array_index` param > existing binding; `-1` = whole array. Element and whole-array bindings of one property are exclusive (`removed_conflicting_bindings`). Response: `array_index`, `array_index_source` (param/preserved/pin_name/none) |
 | **Sync markers** | | |
 | `derive_foot_sync_markers` | `asset_path`, `method`?, `foot_bones`?, `speed_threshold`?, `clear_existing`?, `dry_run`? | Derive L/R foot-plant sync markers via a 5-signal cascade. `dry_run` first — it reports what it would place |
 | **Retargeting** (param is `retargeter_path`, not `asset_path`) | | |
@@ -156,6 +184,9 @@ animation_query({ action: "add_montage_section", params: { asset_path: "/Game/An
 animation_query({ action: "add_montage_section", params: { asset_path: "/Game/Animations/AM_Attack", name: "Loop", time: 0.5 } })
 animation_query({ action: "set_section_next", params: { asset_path: "/Game/Animations/AM_Attack", section: "Intro", next: "Loop" } })
 ```
+
+### Ragdoll on death (BP)
+On the Character BP's `Mesh` (SkeletalMeshComponent): `SetCollisionProfileName("Ragdoll")` → `SetSimulatePhysics(true)` (needs a Physics Asset on the mesh) → optional `SetAllBodiesBelowSimulatePhysics` for partial ragdoll. Then on `CapsuleComponent` `SetCollisionEnabled(NoCollision)` + `CharacterMovement.DisableMovement()` so the capsule doesn't fight the body. Order matters: profile before simulate, else the body falls through the floor (`QueryAndPhysics` needed). Author with `blueprint.add_node` CallFunction; verify in PIE (`run_pie_smoke`), not by screenshot alone.
 
 ## Rules
 

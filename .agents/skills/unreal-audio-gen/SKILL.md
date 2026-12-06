@@ -39,7 +39,7 @@ Project Settings → Plugins → Shovel → **Audio Generation**:
 4. **Session Credit Cap** — per-session ceiling (default 5000 audio credits)
 5. **Default Content Root** → `/Game/Generated/Audio`
 
-Disabled → clear error pointing at Project Settings. Discover: `shovel_discover({ namespace: "asset" })`.
+`asset` namespace is HIDDEN (not in `shovel_discover`/`tools/list`) until one of the Enable Asset/Audio/Video Gen settings is on; with audio off but another on → clear error naming the setting. Discover: `shovel_discover({ namespace: "asset" })`.
 
 `destination` everywhere = full package path of the new asset (unique suffix `_1`, `_2` … appended if taken, unless `replace_existing:true` → overwrites an existing SoundWave in place, refs stay valid; result `replaced`). Multi-asset actions append `_Preview1..N` / `_<stem>`.
 
@@ -53,9 +53,9 @@ Disabled → clear error pointing at Project Settings. Discover: `shovel_discove
 | `vendor` | string | no | `elevenlabs` (default) \| `fal` → MMAudio v2 text-to-audio ($0.001/s, 1–30 s, `negative_prompt` + `seed`; needs fal.ai key, cap = Asset Generation credits). |
 | `destination` | string | no | default `/Game/Generated/Audio`. |
 | `duration_seconds` | number | no | 0.5–30. **Omit = auto length** (model picks). |
-| `loop` | bool | no | Vendor generates a **seamless loop** (`loop` on `eleven_text_to_sound_v2`) AND sets `bLooping`. Use for ambiences/engine hums. |
+| `loop` | bool | no | Vendor generates a **seamless loop** (`loop`, v3 + v2) AND sets `bLooping`. Use for ambiences/engine hums. |
 | `prompt_influence` | number | no | 0–1 (default 0.3). Higher = more literal, less variation. |
-| `model_id` | string | no | `eleven_text_to_sound_v2` (default, only SFX model). |
+| `model_id` | string | no | `eleven_text_to_sound_v3` (default) \| `eleven_text_to_sound_v2` (deprecated, removed 2027-03-01 → warning). |
 | `sample_rate_hz` / `output_format` | | no | See Output formats. |
 
 Prompt guidance — foley-style: source object/action, surface/medium, 1–2 qualifiers.
@@ -69,10 +69,10 @@ Returns `{ asset_path, sample_rate, num_channels, bits_per_sample, duration_seco
 
 | Param | Type | Req | Notes |
 |-------|------|-----|-------|
-| `text` | string | yes | Line to speak. Ceiling per model: `eleven_v3` 5000, `eleven_multilingual_v2` 10000, `eleven_flash_v2_5` 40000 chars. |
+| `text` | string | yes | Line to speak. Ceiling per model: `eleven_v4` / `eleven_v4_turbo` 100000, `eleven_v3` 5000, `eleven_multilingual_v2` 10000, `eleven_flash_v2_5` 40000 chars. |
 | `voice_id` | string | yes | Built-in (e.g. `pNInz6obpgDQGcFmaJgB` Adam, `EXAVITQu4vr4xnSDxMaL` Sarah, `JBFqnCBsd6RMkjVDRZzb` George) or from `clone_voice` / `create_designed_voice`. |
-| `model_id` | string | no | `eleven_multilingual_v2` (default) · `eleven_v3` (most expressive, audio tags) · `eleven_flash_v2_5` (fast, ~half price). `eleven_turbo_*` deprecated → warning. |
-| `emotion` | string | no | **eleven_v3 only**: prepended as audio tag (`whispers`, `angry`, `sad`, `excited`, `laughs` → `[whispers] …`). Other models: ignored + warning. You can also write tags inline in `text` with v3. |
+| `model_id` | string | no | `eleven_multilingual_v2` (default) · `eleven_v4` (newest/best, 90+ langs, audio tags; no style/speed/SSML) · `eleven_v4_turbo` (~100 ms) · `eleven_v3` (expressive, audio tags) · `eleven_flash_v2_5` (fast, ~half price). `eleven_turbo_*` deprecated → warning. |
+| `emotion` | string | no | **eleven_v3 / eleven_v4 only**: prepended as audio tag (`whispers`, `angry`, `sad`, `excited`, `laughs` → `[whispers] …`). Other models: ignored + warning. You can also write tags inline in `text` with v3/v4. |
 | `with_timestamps` | bool | no | Adds `words[] {word,start,end}` (seconds) + `alignment_path` (raw char alignment JSON) — lip-sync / subtitles. |
 | `voice_settings` | object | no | `{stability 0–1, similarity_boost 0–1, style 0–1, speed 0.7–1.2, use_speaker_boost}`. Omit = voice's stored settings. |
 | `seed` | int | no | Mostly-deterministic reruns. |
@@ -118,7 +118,7 @@ asset.create_designed_voice({ generated_voice_id: "<chosen>", name: "Captain", d
 
 ---
 
-## `asset.speech_to_speech` — voice changer
+## `asset.speech_to_speech` — voice changer (`POST /v1/voice-changer/{voice_id}`)
 
 Re-voice a recorded performance in a target voice, keeping timing/emotion. Only convert performances you have rights to.
 
@@ -191,7 +191,7 @@ Completed result: `{ voices: [{voice_id, name, category, description, labels, pr
 |-------|------|-----|-------|
 | `prompt` | string | yes | Genre → mood → instrumentation → tempo (≤800 chars). |
 | `duration_seconds` | number | no | 3–600, default 30. **Per-second pricing.** >120 s returns MP3 48 kHz (keeps import small). |
-| `model_id` | string | no | `music_v2_5` (default) \| `music_v2`. `music_v1` deprecated. |
+| `model_id` | string | no | `music_v2_5` (default) \| `music_v2`. `music_v1` deprecated (removed 2027-01-31 → warning). `composition_plan` shape: v2/v2_5 `{chunks:[{text,duration_ms,positive_styles,negative_styles}]}`, v1 `{positive_global_styles,negative_global_styles,sections:[…]}`. |
 | `force_instrumental` | bool | no | Guarantee no vocals. |
 | `composition_plan` | string | no | ElevenLabs composition-plan JSON (section-level control). **Replaces the prompt** — prompt/duration/force_instrumental ignored. |
 | `seed` | int | no | composition_plan mode only. |

@@ -36,6 +36,7 @@ surf_z = hit.to_tuple()[4].z   # [9] = hit actor (which mesh)
 
 ## Place
 
+- Scale reference: UE5 Manny/Quinn ≈ 180 cm tall (capsule half-height 88-96, radius 34-42). Door ≥ 220 cm, step ≤ 45 cm (`MaxStepHeight`), seat ≈ 45 cm. Import a mannequin into blockouts to sanity-check props.
 - Rigid transform iteration: move actor → re-measure bones vs surface → repeat. Numbers first, screenshots second.
 - UE python `Rotator(a,b,c)` positional = **(roll, pitch, yaw)**; keyword args safer. Actor-info rotation arrays read [Pitch, Yaw, Roll].
 - A rotated stand-in anim (standing idle rolled −90 = "lying") is **not planar** — bent knees / tilted pelvis / staggered feet make float+bury unfixable by transform alone. Fix the POSE, not the placement.

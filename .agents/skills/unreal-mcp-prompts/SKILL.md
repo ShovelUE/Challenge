@@ -5,9 +5,9 @@ description: Use when you want a reusable workflow template for common Unreal En
 
 # Shovel MCP Prompts
 
-**13 parameterized workflow templates** via MCP `prompts/list` + `prompts/get`. Clients with prompt support (Claude Code surfaces as `/mcp__shovel__<name>` slash commands) fetch fully-substituted markdown checklists naming Shovel's actual tool surface (`blueprint.create_blueprint`, `editor.capture_viewport`, `niagara.*`, `gas.*`).
+**15 parameterized workflow templates** via MCP `prompts/list` + `prompts/get`. Clients with prompt support (Claude Code surfaces as `/mcp__shovel__<name>` slash commands) fetch fully-substituted markdown checklists naming Shovel's actual tool surface (`blueprint.create_blueprint`, `editor.capture_viewport`, `niagara.*`, `gas.*`).
 
-## The 13 templates
+## The 15 templates
 
 | Prompt | Arguments (defaults) | What it delivers |
 |---|---|---|
@@ -24,8 +24,10 @@ description: Use when you want a reusable workflow template for common Unreal En
 | `design_full_ui` | `screen_type=hud`, `game_style=modern`, `color_scheme=blue_gold` | StraySpark-parity full pipeline: plan → create blueprint → build → position → style → optional textures → verify. Drops StraySpark's `generate_ui_image` step (Shovel doesn't ship AI image generation); Step 6 points at existing project textures instead. |
 | `create_niagara_effect` | `effect_type=burst`, `target=cpu` | **Shovel-exclusive.** System → emitter → module stack → renderer → exposed params → compile across our 108 `niagara.*` actions. |
 | `create_gameplay_ability` | `ability_type=instant`, `cost=mana` | **Shovel-exclusive.** Tag hierarchy → attribute set → cost/cooldown GEs → activation tasks → validation across our 130 `gas.*` actions. |
+| `cinematic_shot_authoring` | `subject_actor=MyActor`, `camera_name=ShotCam`, `sequence_path=/Game/Cinematics`, `duration_seconds=5`, `output_directory`, `resolution_x/y=1920/1080` | Sequencer walkthrough: create_sequence → add_binding → add_track → add_keyframe → add_camera_cut → render_sequence → poll the async job. |
+| `session_handoff` | `goal` (optional, inferred from history), `doc_path=Docs/Handoff.md` | Reads `unreal://editor/history`, `editor/messages`, `editor/open_assets`, `level/current`, `editor/selection` → writes a short handoff doc (Goal / Done / In progress / Open issues / Touched assets / Next steps) for the next session or teammate. |
 
-11 of the 13 templates are drop-in schema-compatible with StraySpark's MCP server — same argument names, same defaults — so prompt invocations migrate across the two servers without rewriting call sites. `design_full_ui` matches StraySpark's argument schema (`screen_type`, `game_style`, `color_scheme`) exactly but drops the `generate_ui_image` pipeline step; Step 6 explicitly tells the agent to point `ui.set_image` at existing project assets instead.
+11 of the original 13 templates are drop-in schema-compatible with StraySpark's MCP server — same argument names, same defaults — so prompt invocations migrate across the two servers without rewriting call sites. `design_full_ui` matches StraySpark's argument schema (`screen_type`, `game_style`, `color_scheme`) exactly but drops the `generate_ui_image` pipeline step; Step 6 explicitly tells the agent to point `ui.set_image` at existing project assets instead.
 
 ## Invoking a prompt
 

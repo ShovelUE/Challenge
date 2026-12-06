@@ -74,6 +74,7 @@ Use the **`build.run` MCP tool** — it runs UBT for you, works editor-open or c
 | id | cause | fix |
 |---|---|---|
 | `xcode_version_unsupported` | Xcode outside engine `Engine/Config/Apple/Apple_SDK.json` Min..Max (e.g. Xcode 27.0 on UE 5.7, cap 26.9.0) → UBT "Platform Mac is not a valid platform" | auto (warning, build runs): in-range `/Applications/Xcode*.app` exists → `DEVELOPER_DIR` for that build. Else Xcode newer than cap → env `MacManualSDKSetup='{"Sdk":"<cap>"}'` for that build (UBT trusts it as installed SDK version, `EpicGames.Build/UEBuildPlatformSDK.cs` Init) — unsupported clang, may add new warnings/errors; user-exported value kept; `SHOVEL_XCODE_SDK_OVERRIDE=0` → refuse instead. Xcode below Min → user: install in-range Xcode. Editor still launches. Don't edit engine files |
+| `xcode_build_stdin` | Xcode ≥ 27 used for a build → UE game builds die at "Failed to finalize the .app with Xcode" (UBT starts xcodebuild with stdin closed → `/bin/sh: Bad file descriptor` in the .xcactivitylog) | auto (warning, build runs): `DEVELOPER_DIR` = `~/.shovel/xcode-shim/Xcode-<ver>.app`, a symlink copy whose `xcodebuild` reads stdin from /dev/null. Off: `SHOVEL_XCODE_STDIN_SHIM=0` |
 | `xcode_license` | `xcodebuild -license check` fails | user: `sudo xcodebuild -license accept` |
 | `xcode_first_launch` | new Xcode not initialised | user: `sudo xcodebuild -runFirstLaunch` |
 | `xcode_not_selected` | `xcode-select -p` = CommandLineTools / missing | user: `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` |
@@ -81,7 +82,7 @@ Use the **`build.run` MCP tool** — it runs UBT for you, works editor-open or c
 | `clt_missing` | Command Line Tools missing / older than Xcode | auto: `xcode-select --install` dialog → user clicks Install |
 | `msvc_missing` / `windows_sdk_missing` | no VS with `VC.Tools.x86.x64` / no Windows SDK in engine range | auto: VS Installer `modify --add …` started → UAC prompt. No VS at all → user installs VS 2022 |
 
-A failed `build.status` whose log shows a toolchain cause (`Unable to find valid SDK(s)`, `is not a valid platform to build`, `missing Metal Toolchain`, `No valid Visual C++ toolchain`) gets `toolchain_diagnosis: {log_findings[], preflight, summary}`, and `summary` starts with `TOOLCHAIN:`. The problem is the machine, not the code, so don't edit any code.
+A failed `build.status` whose log shows a toolchain cause (`Unable to find valid SDK(s)`, `is not a valid platform to build`, `missing Metal Toolchain`, `No valid Visual C++ toolchain`, `Failed to finalize the .app with Xcode`) gets `toolchain_diagnosis: {log_findings[], preflight, summary}`, and `summary` starts with `TOOLCHAIN:`. The problem is the machine, not the code, so don't edit any code.
 
 Build ran under the `MacManualSDKSetup` override and failed → `toolchain_diagnosis.notes[]` says so, `summary` unchanged. Errors may come from the newer clang (new warnings-as-errors, deprecations) in engine/plugin headers rather than project code — tell the user; permanent fix = in-range Xcode or newer engine.
 
@@ -89,13 +90,14 @@ Build ran under the `MacManualSDKSetup` override and failed → `toolchain_diagn
 
 Drive UAT `BuildCookRun` from the proxy — works editor-open or **closed**, and is cancellable. Prefer over `editor.package_project`/`cook_content` (those need a live editor, can't be killed). Same async shape as `build.run`: returns `task_id`, poll `build.status`, kill `build.cancel`.
 
-- `build.package({})` → `-build -cook -stage -package -archive`. Defaults: host platform, `Development`, archive to `<Project>/Saved/StagedBuilds`. Opt: `platform` (Win64/Mac/Linux/Android/IOS — cross-target needs that SDK), `configuration`, `output_dir`, `skip_cook_if_possible` (`-iterate`), `extra_args[]`, `project`. Holds the compile lock (it builds). Tens of minutes.
+- `build.package({})` → `-build -cook -stage -package -archive` + `-pak`/`-iostore`/`-compressed` from `[/Script/UnrealEd.ProjectPackagingSettings]` `UsePakFile`/`bUseIoStore`/`bCompressed` (engine BaseGame.ini ← project DefaultGame.ini, like editor Package; echoed as `packaging{pak,iostore,compressed}`; flags already in `extra_args` not doubled). UE 5.8 without them stages Zen only → no .pak/.utoc. Defaults: host platform, `Development`, archive to `<Project>/Saved/Packaged` (UAT appends `/<Platform>`). An `output_dir` inside the stage dir `Saved/StagedBuilds` is refused (UAT would copy staged files onto themselves and its retry deletes the exe). Editor open on the project → `-skipbuildeditor` added (Live Coding refuses the editor target; echoed `skip_build_editor`). Pak off in settings → `warnings[]` (Zen/loose layout, not self-contained; UE 5.8 Zen archive embeds zenserver creds). Opt: `platform` (Win64/Mac/Linux/Android/IOS — cross-target needs that SDK), `configuration`, `output_dir`, `skip_cook_if_possible` (`-iterate`), `extra_args[]`, `project`. Holds the compile lock (it builds). Tens of minutes.
 - `build.cook({})` → `-cook -skipbuild`. Opt: `map_filter[]` (`/Game/…` maps), `platform`, `extra_args[]`, `project`. No compile lock — don't run during a build.
 - Editor open is fine (package builds the game target, cook runs a separate commandlet) but may contend for the DDC.
+- After a package succeeds, `build.status` carries `output_dir` → `pak.inspect({path: output_dir})` audits what shipped (dev/test content, stale MapsToCook, cultures, compression). See skill **unreal-pak-inspect**.
 
 ### Editor-closed surface — `SHOVEL_OFFLINE_PRESET`
 
-Set `SHOVEL_OFFLINE_PRESET=1` in the proxy env to narrow `tools/list` to only the editor-down-capable tools: the 6 offline `*_query` (source/project/cppreflect/network/decision/risk), `build.*`, `crash.*`, `profile.analyze`. List-only filter (routing unchanged); host sees just what works editor-closed.
+Set `SHOVEL_OFFLINE_PRESET=1` in the proxy env to narrow `tools/list` to only the editor-down-capable tools: the 6 offline `*_query` (source/project/cppreflect/network/decision/risk), `build.*`, `crash.*`, `profile.analyze`, `pak.inspect`. List-only filter (routing unchanged); host sees just what works editor-closed.
 
 ## Decision Matrix (Quick Reference)
 
@@ -104,7 +106,7 @@ Set `SHOVEL_OFFLINE_PRESET=1` in the proxy env to narrow `tools/list` to only th
 | Open | .cpp only | Win: `editor_query("trigger_build")` (Live Coding) · Mac/Linux: `build.run` |
 | Open | .h / new files / Build.cs | `build.run` (Win: close editor first) |
 | Open | .uplugin | `build.run` (Win: close editor first) |
-| Closed | Any | `build.run` |
+| Closed | Any | `build.run` → `build.launch_editor` |
 
 ## Live Coding Gotchas
 
@@ -121,8 +123,9 @@ Set `SHOVEL_OFFLINE_PRESET=1` in the proxy env to narrow `tools/list` to only th
   - Use `editor.restart` — relaunches w/ same project + command line. Force-saves every dirty map + content package first (no prompt, non-declinable), so don't hand-save before it; response reports `saved_packages` / `saved_package_count`.
   - Windows: prefer `editor.live_compile` for Live-Coding-eligible changes (faster than restart).
   - macOS/Linux: no Live Coding — `editor.restart` is the standard post-UBT step.
-- **Never launch the editor from a shell/tool call that owns the process.** A foreground or backgrounded child dies with its parent — when the turn ends or the wrapper is killed, UE goes with it, possibly mid-save/mid-cook. Prefer `editor.restart` / `crash.restart_editor`: the proxy spawns detached (`start_new_session=True` on posix, `DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP` on Windows). By hand:
-  - macOS/Linux: `nohup <UnrealEditor> <uproject> >/dev/null 2>&1 &` then `disown`; macOS also `open -a UnrealEditor.app --args <uproject>` (launchd owns it).
+- **Editor closed (cold start, e.g. after `build.run` succeeded) → `build.launch_editor`.** Proxy-local, works editor-down. Execs the editor binary detached (Mac: `…/UnrealEditor.app/Contents/MacOS/UnrealEditor`, never `open -a` — hangs from a Bash tool). Params: `project` (default SHOVEL_UPROJECT / last seen), `engine_root` (default SHOVEL_UE_ROOT, else .uproject `EngineAssociation` via LauncherInstalled.dat / Install.ini / registry / default `UE_<ver>` dir), `wait` (default true, ≤180s until MCP answers), `extra_args[]`, `force`. Returns `{launched, pid, exe, project, engine_root, engine_source, ready, exited?, refused?, reason?, toolchain_diagnosis?}`. Refuses: editor already open on project (→ `editor.restart`), build running/last build FAILED, broken toolchain — `force:true` skips build+toolchain gates (user-approved only).
+- **Never launch the editor from a shell/tool call that owns the process.** A foreground or backgrounded child dies with its parent — when the turn ends or the wrapper is killed, UE goes with it, possibly mid-save/mid-cook. Prefer `build.launch_editor` / `editor.restart` / `crash.restart_editor`: the proxy spawns detached (`start_new_session=True` on posix, `DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP` on Windows). By hand (humans):
+  - macOS/Linux: `nohup <UnrealEditor> <uproject> >/dev/null 2>&1 &` then `disown`.
   - Windows: `Start-Process`.
   - Then poll `shovel_status` for readiness (below) — never `wait` on the pid.
 - Poll for readiness after `editor.restart` **through the MCP server** (the stdio

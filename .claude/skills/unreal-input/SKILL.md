@@ -5,7 +5,7 @@ description: Use when authoring Enhanced Input via Shovel MCP — creating Input
 
 # Unreal Enhanced Input Authoring
 
-**17 actions** via `input_query({ action, params })`. Editor-only. Asset authoring (create IA/IMC, map keys) is here; the input EVENT NODES + subsystem wiring live in the character Blueprint via [unreal-blueprints](../unreal-blueprints/SKILL.md) `add_node`.
+**18 actions** via `input_query({ action, params })`. Editor-only. Asset authoring (create IA/IMC, map keys) is here; the input EVENT NODES + subsystem wiring live in the character Blueprint via [unreal-blueprints](../unreal-blueprints/SKILL.md) `add_node`.
 
 Fills the gap in `blueprint.scaffold_locomotion_input` (creates IA/IMC assets but adds **no key mappings**, wires only `AddMovementInput`).
 
@@ -28,6 +28,14 @@ shovel_discover({ namespace: "input" })
 
 Movement (WASD → IA_Move Axis2D) uses modifiers/swizzle: e.g. four `add_key_mapping` calls, `W`=none, `S`=`["Negate"]`, `A`=`["Negate","SwizzleAxis"]`, `D`=`["SwizzleAxis"]`.
 
+## Typical workflow: Sprint on Left Shift (hold)
+
+1. `input.create_action({ save_path: "/Game/Input/IA_Sprint", value_type: "Digital" })`.
+2. `input.add_key_mapping({ imc: ".../IMC_Default.IMC_Default", input_action: "/Game/Input/IA_Sprint.IA_Sprint", key: "LeftShift" })` — no trigger = Down; use the event's **Started** (press) + **Completed** (release) exec pins.
+3. Character BP: `UK2Node_EnhancedInputAction` event for IA_Sprint (see "Event nodes"); `VariableGet` `CharacterMovement` (component); two setters: `blueprint.add_property_access({ asset_path, member_class: "CharacterMovementComponent", member_name: "MaxWalkSpeed", is_setter: true })` ×2.
+4. Wire Started → set 1000 (sprint), Completed → set 500 (walk; match the CMC default you read via `blueprint.get_cdo_properties`). Feed `CharacterMovement` into each setter's `target_pin_id`. Compile.
+5. Verify in PIE: `pie.key_down({key:"LeftShift"})` + `pie.key_down({key:"W"})`, wait, read the pawn velocity length (≈1000), then `key_up`.
+
 ## Action reference
 
 | Action | Key Params | Purpose |
@@ -36,6 +44,7 @@ Movement (WASD → IA_Move Axis2D) uses modifiers/swizzle: e.g. four `add_key_ma
 | `create_mapping_context` | `save_path`, `save?` | Create an empty `UInputMappingContext`. Auto-saves. Returns `imc_path`. |
 | `add_key_mapping` | `imc`, `input_action`, `key`, `modifiers?`, `triggers?`, `save?` | `UInputMappingContext::MapKey`. `key` = FKey name (`LeftMouseButton`, `SpaceBar`, `W`, `Gamepad_FaceButton_Bottom`). `modifiers`/`triggers` = built-in subclass names (bare/short/`U`-prefixed). Returns `mapping_count`. |
 | `get_context` | `imc` | Read `GetMappings()` — `mappings[]` of `{input_action, key, modifiers[], triggers[]}` + `count`. |
+| `remove_key_mapping` | `asset_path`, `mapping_index` **or** `input_action`+`key`, `save?` | Remove one row; others keep order (not `UnmapKey`, which swap-removes and renumbers). Returns `removed_index`, `removed_mapping`, `mapping_count`. |
 
 ### Inspect + list (read-only, all paginated)
 
@@ -54,7 +63,7 @@ Two levels, and mixing them up is the usual mistake:
 - **On the IA asset** — applies everywhere that action is mapped.
   `set_input_action_modifiers` / `set_input_action_triggers` (`input_action`, `modifiers`/`triggers`). Replace the whole array; `[]` clears it.
 - **On one key mapping inside an IMC** — applies to that key only. This is where WASD swizzle/negate belongs.
-  `set_mapping_modifiers` / `set_mapping_triggers` (`imc`, `mapping_index`, array) replace wholesale;
+  `set_mapping_modifiers` / `set_mapping_triggers` (`asset_path` = IMC, `mapping_index` or `input_action`+`key`, array) replace wholesale;
   `add_mapping_modifier` / `add_mapping_trigger` append one;
   `remove_mapping_modifier` / `remove_mapping_trigger` drop one by array index **or** by class.
 

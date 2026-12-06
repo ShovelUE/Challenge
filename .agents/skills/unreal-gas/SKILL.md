@@ -11,7 +11,8 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 
 - `asset_path` — Blueprint or asset path (NOT `asset`)
 - `attribute_set` — attribute set asset path
-- `effect_path` / `ability_path` — GE or GA asset path
+- `effect_path` / `ability_path` — GE or GA asset path. GE edit actions (`add_modifier`, `add_ge_component`, `set_duration`…) take `asset_path`; `effect_path` accepted as alias there (asset_path wins). Cue actions take `effect_path`
+- Ability/GE edits compile + save; response `applied` (in memory) + `saved` (on disk). Ability edits take `save:false` to skip the disk write
 - `tag` — gameplay tag string (e.g., `"Ability.Combat.Attack"`)
 - `template` — template name from `list_templates`
 
@@ -28,8 +29,8 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 | `set_ability_tags` | `asset_path`, `tags` | Set cancel, block, owned, required tags |
 | `get_ability_tags` | `asset_path` | Read all tag containers |
 | `set_ability_policy` | `asset_path`, `instancing`?, `net_execution`? | Set instancing/net policies |
-| `set_ability_cost` | `asset_path`, `effect_path` | Assign cost GE |
-| `set_ability_cooldown` | `asset_path`, `effect_path` | Assign cooldown GE |
+| `set_ability_cost` | `asset_path`, `cost_effect_class` ("" clears), `save`? | Assign cost GE; returns `applied`/`saved` |
+| `set_ability_cooldown` | `asset_path`, `cooldown_effect_class` ("" clears), `save`? | Assign cooldown GE; returns `applied`/`saved` |
 | `set_ability_triggers` | `asset_path`, `triggers` | Configure trigger events |
 | `set_ability_flags` | `asset_path`, flags | Server-only, retry on fail, etc. |
 | `add_ability_task_node` | `asset_path`, `task_class`, `graph_name`? | Add Ability Task node |
@@ -44,7 +45,7 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 | `get_ability_task_pins` | `task_class` | AT input/output pins |
 | `wire_ability_task_delegate` | `asset_path`, `task_node_id`, `delegate_name`, `target_node`? | Wire AT delegate |
 | `get_ability_graph_flow` | `asset_path`, `graph_name`? | Trace execution flow |
-| `validate_ability` | `asset_path` | Lint: missing cost, orphaned tasks, tag conflicts |
+| `validate_ability` | `asset_path` | Lint: missing cost, orphaned tasks, tag conflicts. Graph-only: with a native parent below `UGameplayAbility`, missing Commit/End are warnings (C++ `ActivateAbility` may do them) |
 | `find_abilities_by_tag` | `tag`, `match_type`? | Find by tag |
 | `get_ability_tag_matrix` | `path_filter`? | Cross-reference tag usage |
 | `validate_ability_blueprint` | `asset_path` | Deep validation: graph, tasks, delegates |
@@ -86,14 +87,14 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 | `set_modifier` | `asset_path`, `index`, `attribute`?, `operation`?, `magnitude`? | Edit modifier |
 | `remove_modifier` | `asset_path`, `index` | Remove modifier |
 | `list_modifiers` | `asset_path` | List modifiers |
-| `add_ge_component` | `asset_path`, `component_class`, `config`? | Add GE Component (5.3+) |
-| `set_ge_component` | `asset_path`, `component_index`, `config` | Edit GE Component |
-| `remove_ge_component` | `asset_path`, `component_index` | Remove GE Component |
-| `set_effect_stacking` | `asset_path`, `type`, `limit`?, `duration_refresh`?, `period_reset`? | Configure stacking |
-| `set_duration` | `asset_path`, `policy`, `duration`? | Set duration policy |
-| `set_period` | `asset_path`, `period`, `execute_on_apply`? | Set periodic execution |
+| `add_ge_component` | `asset_path`, `component_type` (alias `type`), `config` | Add GE Component (5.3+) |
+| `set_ge_component` | `asset_path`, `component_type` (alias `type`), `config`, `index`? | Edit GE Component |
+| `remove_ge_component` | `asset_path`, `component_type` (alias `type`), `index`? | Remove GE Component |
+| `set_effect_stacking` | `asset_path`, `stacking_type` (none/aggregate_by_source/aggregate_by_target), `stack_limit`?, `stack_duration_refresh_policy`?, `stack_period_reset_policy`?, `stack_expiration_policy`? | Configure stacking |
+| `set_duration` | `asset_path`, `duration_policy` (instant/has_duration/infinite), `duration_magnitude`? | Set duration policy |
+| `set_period` | `asset_path`, `period` (0 = off), `execute_on_application`? | Set periodic execution |
 | `create_effect_from_template` | `save_path`, `template` | From preset |
-| `build_effect_from_spec` | `save_path`, `spec` | Declarative one-shot builder |
+| `build_effect_from_spec` | `save_path`, `spec` | Declarative one-shot builder. `spec.components[]` = `{type, config}` applied exactly like `add_ge_component` (e.g. `{type:"asset_tags", config:{tags:[...]}}`); per-component failures land in `warnings[]` |
 | `batch_create_effects` | `effects` | Create multiple |
 | `add_execution` | `asset_path`, `execution_class` | Add Execution Calculation |
 | `duplicate_gameplay_effect` | `asset_path`, `new_path` | Duplicate |
@@ -127,11 +128,13 @@ description: Use when working with Unreal Engine Gameplay Ability System (GAS) v
 
 ### Tags (10)
 
+For unused/broken audits and safe delete/rename prefer `gameplay_tags_query` (also checks C++ literals + config, works with GAS off — skill `unreal-gameplay-tags`). `search_tag_usage`, `remove_gameplay_tags` ref check, `rename_tag`, orphan check and `get_tag_hierarchy` usage counts read the same Asset Registry SearchableName graph (saved packages only), plus a metadata match. One row per package.
+
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `add_gameplay_tags` | `tags`, `source`? | Register tags (INI or DataTable) |
 | `get_tag_hierarchy` | `root_tag`? | Display tag tree |
-| `search_tag_usage` | `tag`, `search_scope`? | Find all assets using tag |
+| `search_tag_usage` | `tag`, `match_type`? (`exact`/`partial`) | Packages using tag (row: `package`, `asset_path`, `asset_name`, `asset_class`); partial adds `matched_tags` |
 | `scaffold_tag_hierarchy` | `template`? | Generate tag hierarchy from preset |
 | `rename_tag` | `old_tag`, `new_tag` | Rename across all assets |
 | `remove_gameplay_tags` | `tags` | Remove from registry |
@@ -181,7 +184,7 @@ Wire UMG widgets to a GAS attribute on a target ASC. Widget re-renders on attrib
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `bind_widget_to_attribute` | `widget_blueprint_path`, `widget_name`, `attribute`, `target_actor`, `format?` | Generate binding so text/value reflects live attribute. `format` accepts printf-style (e.g. `"%.0f / %.0f"`). EDITOR/PIE ONLY — extension class is in editor-only module, absent in packaged builds; response has `editor_only_runtime: true`. Ship a native HUD/widget base class instead. |
+| `bind_widget_to_attribute` | `widget_blueprint_path`, `widget_name`, `attribute`, `target_actor`, `format?` | Generate binding so text/value reflects live attribute. `format` accepts printf-style (e.g. `"%.0f / %.0f"`). Works in editor, PIE + packaged builds — extension class `UMonolithGASAttributeBindingClassExtension` lives in Runtime module `MonolithGASRuntime`; response has `runtime_module: "MonolithGASRuntime"`. Old WBPs (bound pre-move, `/Script/MonolithGAS.*`) load via plugin `Config/DefaultShovel.ini` [CoreRedirects]. |
 | `unbind_widget_attribute` | `widget_blueprint_path`, `widget_name`, `attribute` | Remove one binding |
 | `clear_widget_attribute_bindings` | `widget_blueprint_path`, `widget_name?` | Clear bindings on widget (or all widgets if `widget_name` omitted) |
 | `list_attribute_bindings` | `widget_blueprint_path` | Inspect bound on BP |
@@ -203,8 +206,8 @@ Wire UMG widgets to a GAS attribute on a target ASC. Widget re-renders on attrib
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `bootstrap_gas_foundation` | `project_name`, `globals_base`? | Day-one: `U<Proj>AbilitySystemGlobals` .h/.cpp, DefaultGame.ini globals class, `Content/GAS/*` folders, Build.cs modules |
-| `validate_gas_setup` | `path_filter`? | Project-wide validation |
+| `bootstrap_gas_foundation` | `project_name`, `globals_base`?, `create_folders`? (default true) | Day-one: `U<Proj>AbilitySystemGlobals` .h/.cpp, DefaultGame.ini globals class, Build.cs modules, optional empty `Content/GAS/{Abilities,Effects,AttributeSets,Cues,Tags}` (convention only, nothing requires them; `create_folders:false` skips). `folders_created[]` lists new ones |
+| `validate_gas_setup` | — | Project-wide validation. Abilities + effects counted by class (BP whose native parent `IsChildOf(UGameplayAbility)` / `IsChildOf(UGameplayEffect)`, e.g. native `UMyDamageEffect` parent), not by folder or name |
 | `scaffold_gas_project` | `save_path`, `template`? | Scaffold complete project structure |
 | `scaffold_damage_pipeline` | `save_path`, `config`? | Damage pipeline: meta attrs, exec calc |
 | `scaffold_status_effect` | `save_path`, `effect_name`, `config`? | Status effect (DOT, buff, debuff) |
@@ -249,14 +252,14 @@ Check `checklist[].success` (ini entry is verified by reading the file back) + `
 ### Create GE with Modifiers
 ```
 gas_query({ action: "create_gameplay_effect", params: {
-  save_path: "/Game/GAS/Effects/GE_Damage_Bleed", duration_policy: "duration"
+  save_path: "/Game/GAS/Effects/GE_Damage_Bleed", duration_policy: "has_duration", duration_magnitude: 5.0
 }})
 gas_query({ action: "add_modifier", params: {
   asset_path: "/Game/GAS/Effects/GE_Damage_Bleed",
   attribute: "Health", operation: "Additive", magnitude: { type: "ScalableFloat", value: -5.0 }
 }})
 gas_query({ action: "set_period", params: {
-  asset_path: "/Game/GAS/Effects/GE_Damage_Bleed", period: 1.0, execute_on_apply: true
+  asset_path: "/Game/GAS/Effects/GE_Damage_Bleed", period: 1.0, execute_on_application: true
 }})
 ```
 

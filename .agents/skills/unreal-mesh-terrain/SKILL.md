@@ -29,21 +29,21 @@ Mesh Terrain = a `MegaMesh` (`AMeshPartition`) edited non-destructively by a sta
 ### Create / convert
 | Action | Key params | Purpose |
 |---|---|---|
-| `create_terrain` | `name?`, `size_x/size_y` (cm), `vertex_count_x/y`, `definition?`, `location?` | Spawn flat MegaMesh (rectangle base layer). |
-| `import_heightmap_terrain` | `heightmap_file` (disk), `size_x/y/z`, `vertex_count_x/y`, `sections_x/y?` | Build a partitioned terrain from a height image (FHeightmapImporter). Synchronous. |
+| `create_terrain` | `name?`, `size_x/size_y` (cm), `vertex_count_x/y`, `definition?`, `location?` ({x,y,z} or [x,y,z]) | Spawn flat MegaMesh (rectangle base layer). The base provider actor is placed at `location` too and labelled `<name>_Base` (`base_actor`). Same for `convert_mesh_to_terrain`. |
+| `import_heightmap_terrain` | `heightmap_file` (disk), `size_x/y/z`, `vertex_count_x/y`, `sections_x/y?`, `name?`, `location?` | Build a partitioned terrain from a height image (FHeightmapImporter). Synchronous. `location` [x,y,z] = terrain CENTRE (default origin); importer builds at origin then terrain + section base actors move there. Bases labelled `<name>_Base` (several sections: `<name>_Base_Section_X<i>-Y<j>`). Returns `base_actor` (first), `base_actors[]`, `location`. |
 | `convert_mesh_to_terrain` | `static_mesh`, `name?`, `definition?`, `location?` | Turn a static mesh's LOD0 into the terrain base layer — edit any imported mesh (or an exported old landscape) with modifiers. |
 
 ### Definition + material
 | Action | Key params | Purpose |
 |---|---|---|
-| `create_definition` | `save_path`, `material?` | New Mesh Partition Definition (MPD) UDataAsset. |
+| `create_definition` | `save_path`, `material?` | New MPD as a copy of `/MeshPartition/DataAssets/MPD_Default` (build variants, per-platform runtime, channel map, preview variant — without these nothing compiles for PIE). `based_on` echoes the template; `warnings[]` if it was missing. |
 | `set_terrain_definition` | `terrain?`, `definition` | Assign an MPD to a terrain. |
 | `set_definition_material` | `material`, `definition?` / `terrain?` | Set the MPD's Material (reflection — it has no public setter). Refreshes a terrain using it. |
 
 ### Modifier stack
 | Action | Key params | Purpose |
 |---|---|---|
-| `add_modifier` | `terrain?`, `modifier_type`, `location?`, `scale?`, `priority?`, `type?`, `static_mesh?`, `params?` | Add + auto-wire a modifier. `params` = per-type UPROPERTY overrides. |
+| `add_modifier` | `terrain?`, `modifier_type`, `location?`, `scale?`, `priority?`, `type?`, `static_mesh?`, `params?` | Add + auto-wire a modifier. `params` = per-type UPROPERTY overrides. Host label `<Terrain>_<type>`, then `_2`, `_3`… — the id for `set_modifier_params`/`remove_modifier`. Coverage: boolean/mesh_project = mesh bounds × scale; remesh/tessellate/noise = (±1000,±1000,±5000) cm box × scale. |
 | `set_modifier_params` | `modifier`, `params`, `terrain?` | Retune an existing modifier + rebuild. |
 | `set_modifier_priority` | `modifier`, `priority?`, `type?` | Reorder within the stack. |
 | `remove_modifier` | `modifier`, `terrain?` | Delete (destroys host actor) + rebuild. |
@@ -67,6 +67,6 @@ Classic-landscape PCG graphs use `Get Landscape Data` — that won't hit a MegaM
 - **Nanite rebuild is deferred** — after edits, sections build over ticks; virtual shadows lag → move camera to refresh.
 - **`remesh` in remesh mode is the most expensive op** — scope it to the area that needs it (`location`+`scale`).
 - **Stack order** = layer `type` first, then sub-`priority` (no drag reorder — use `set_modifier_priority`).
-- **`modifier` id** = the host-actor label (e.g. `Terrain1_boolean`) or component name from `list_modifiers`.
+- **`modifier` id** = the host-actor label (e.g. `Terrain1_boolean`, unique, checked first) or component name from `list_modifiers`. Component names repeat per host (`BooleanModifier_0` on every boolean) → a name matching >1 modifier errors `ambiguous` — use the host label.
 - **MPD material has no public setter** — `set_definition_material` sets it via reflection.
 - **Unknown params** come back in `unknown_params` (not applied) — check exact UPROPERTY spelling there.

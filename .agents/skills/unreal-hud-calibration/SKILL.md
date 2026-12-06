@@ -28,6 +28,12 @@ port directly):
 
 Response `viewport_type` = `pie` / `sie` / `editor`.
 
+**Resolution:** measure at NATIVE size (omit `resolution`) — HUD px = game px. Need a fixed size? `resolution:[w,h]` + `fit`:
+- `stretch` (default) — legacy; with `include_hud` UMG is laid out at `[w,h]` → different DPI scale, wide widgets clip. Useless for calibration.
+- `letterbox` — UMG laid out at native size, then uniformly scaled + black bars. Map output px → native: `native = (px - content_rect.xy) * source_rect.w / content_rect.w`.
+- `crop` — same but uniform cover + centre crop; `source_rect` = native region kept.
+Result echoes `fit`, `content_rect{x,y,w,h}`, `source_rect{x,y,w,h}`, `original_resolution`.
+
 ## 2. Export textures as PNG (ground truth)
 
 `blueprint_get_size_x/y` only gives native dims, not slot stretch. Export → read pixels → DPI-agnostic, viewport-independent.

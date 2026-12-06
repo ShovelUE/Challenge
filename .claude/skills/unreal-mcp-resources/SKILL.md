@@ -5,7 +5,7 @@ description: Use when you need cheap, read-only context from the running Unreal 
 
 # Shovel MCP Resources
 
-**19 read-only `unreal://…` URIs** via MCP `resources/list` + `resources/read`. Cheaper to poll than tool calls (only `{ uri, name, description, mimeType }` metadata, no schema).
+**21 read-only `unreal://…` URIs** via MCP `resources/list` + `resources/read`. Cheaper to poll than tool calls (only `{ uri, name, description, mimeType }` metadata, no schema).
 
 ## Always go through the MCP server (the stdio proxy) — never curl a port
 
@@ -68,7 +68,7 @@ Most return **`application/json`** — body lands in `result.contents[0].text` a
 
 **Exception:** `unreal://editor/log` returns **`text/plain`** — newline-delimited `[timestamp][verbosity][category] message` lines. Do NOT `fromjson`.
 
-## The 19 URIs
+## The 21 URIs
 
 | URI | Returns |
 |---|---|
@@ -82,8 +82,10 @@ Most return **`application/json`** — body lands in `result.contents[0].text` a
 | `unreal://level/lighting` | Per-light class/intensity/color/mobility + count-by-type. |
 | `unreal://level/analysis` | Scene health: null meshes, missing materials, out-of-bounds actors, shadow caster count, high-polycount meshes, warnings. |
 | `unreal://editor/selection` | Currently selected actors with name/label/class/folder/hidden/location. |
-| `unreal://editor/viewport` | Camera location/rotation, FOV, resolution, realtime flag. |
+| `unreal://editor/viewport` | Camera location/rotation, FOV, resolution, realtime flag, exposure `{mode,ev100}`. |
 | `unreal://editor/log` | Last 200 editor log entries as newline-delimited `[timestamp][verbosity][category] message` lines. (`text/plain`) |
+| `unreal://editor/messages` | Message Log listings (MapCheck, PIE, LoadErrors, BlueprintLog, ...) warnings+errors, non-empty listings only: `listings[{listing,label,counts,messages[{severity,text}]}]`. Check before asking user for a warnings screenshot. |
+| `unreal://editor/open_assets` | Assets open in asset editors (most recent first: `path,class,editor,last_activated`) + `content_browser{selected,current_path}`. |
 | `unreal://editor/performance` | Instantaneous FPS, frame time ms, memory MB, actor count. |
 | `unreal://editor/build` | Live Coding compile status + last result + errors-since-compile. |
 | `unreal://editor/crash` | Last crash/ensure context. |
@@ -112,6 +114,7 @@ For "find X in Y," the underlying `*_query` almost always takes filter params do
 | Instead of `resources/read` on… | Use tool… | With filter params |
 |---|---|---|
 | `unreal://editor/log` + grep for pattern | `editor.search_logs` | `pattern`, `category`, `verbosity`, `limit` |
+| `unreal://editor/messages` for one listing / infos | `editor.get_message_log` | `listing`, `severity_min`, `limit` |
 | `unreal://assets/summary` + grep for asset | `project.search` / `project.find_by_type` | `pattern`, `type`, `path_prefix` |
 | `unreal://level/current` + filter actors | `mesh.query_nearest` / `query_overlap` / `get_actors_in_volume` / `select_actors` | class filter, tag filter, distance |
 | `unreal://editor/build` + grep for errors | `editor.get_build_errors` / `editor.search_build_output` | `pattern`, `category`, `since` |

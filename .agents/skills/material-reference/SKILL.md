@@ -15,7 +15,7 @@ type: skill
 - **Rust is NOT metallic.** Iron oxide is dielectric (Metallic=0.0).
 - **Non-metal BaseColor:** Never below sRGB 30, never above sRGB 240.
 - **Wet surfaces (Lagarde):** Roughness * 0.3, BaseColor squared, saturation boost.
-- **Mask/data textures: sRGB OFF.** Only BaseColor & emissive are sRGB; ORM/height/roughness/masks sample linear. ORM = R:AO, G:Roughness, B:Metallic.
+- **Mask/data textures: sRGB OFF.** Only BaseColor & emissive are sRGB; ORM/height/roughness/masks sample linear. ORM (R:AO, G:Roughness, B:Metallic) is the Epic/Megascans order — **not universal**: many tutorials/Substance presets pack MRA (R:Metal, G:Rough, B:AO). Check the source before wiring; `create_pbr_material_from_disk` takes `packed` + `channel_order`.
 - **Nanite displacement shadows:** Shadow Cache Invalidation Behavior = Always while authoring, Auto to ship.
 - **MaterialFloat = half.** Use it for platform portability in Custom HLSL.
 - **clip() disabled on Nanite passes.** ddx/ddy return 0 in compute.

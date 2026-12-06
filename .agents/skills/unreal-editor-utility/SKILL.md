@@ -9,7 +9,7 @@ description: Use when you need to invoke team-authored in-editor tooling built f
 
 ## When to use
 
-Reach for `editor_utility.*` when project already ships an EUB/EUW/EUT for the job. For one-off w/o existing asset, prefer `python.execute_script`.
+Reach for `editor_utility.*` when project already ships an EUB/EUW/EUT for the job. For one-off w/o existing asset, prefer `python.execute_script`. Need a new EUW asset to spawn? `ui.create_widget_blueprint {save_path, editor_utility:true}`.
 
 Typical:
 - Run team-authored "reset to defaults" EUB before save.
@@ -84,7 +84,7 @@ Poll `shovel.get_async_job({ job_id })` until `status` is `completed`, `failed`,
 ## Gotchas
 
 - **BP class paths need `_C`.** `run_class` takes class not asset — `/Game/.../EUB_Foo.EUB_Foo_C`, not `/Game/.../EUB_Foo`.
-- **EUWs must be `UEditorUtilityWidgetBlueprint`**, not plain `UWidgetBlueprint`. Wrong kind rejected.
+- **EUWs must be `UEditorUtilityWidgetBlueprint`**, not plain `UWidgetBlueprint`. Wrong kind rejected. `ui.create_widget_blueprint editor_utility:true` makes the right kind.
 - **Tabs survive the call.** `spawn_tab` docks a panel; call `close_tab`/`unregister_tab` to clean up.
 - **No UPROPERTY injection.** Set spawned widget/BP props via `python.execute_script` after spawn.
 - **Editor-only.** Errors if `GEditor` null (commandlet/headless).

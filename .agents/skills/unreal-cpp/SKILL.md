@@ -5,7 +5,7 @@ description: Use when writing or debugging Unreal Engine C++ code via Shovel MCP
 
 # Unreal C++ Development Workflows
 
-**20 actions** via `source_query()`, **6 config actions** via `config_query()`.
+**20 actions** via `source_query()`, **7 config actions** via `config_query()` (6 read + `set_setting`).
 
 ```
 shovel_discover({ namespace: "source" })
@@ -24,10 +24,10 @@ shovel_discover({ namespace: "config" })
 | `find_references` | `symbol` | All references to a symbol |
 | `get_module_info` | `symbol` | Module dependencies, build type |
 | `get_symbol_context` | `symbol` | Definition + surrounding context |
-| `read_file` | `file_path` | Raw engine source file |
+| `read_file` | `file_path`, `start_line`?(1), `end_line`?(start+199) | Raw source lines. Path: absolute, engine-relative (`Engine/Source/Runtime/...`), or module-relative suffix (`Runtime/Engine/Classes/GameFramework/Actor.h`); `/` or `\` |
 | `get_include_path` | `symbol` | Canonical `#include` for a symbol (Public/Classes/Internal includable; Private warns) |
 | `get_signature` | `symbol` | Exact overload signature(s) — body-free. `Class::Method` reads that class's own body, so you get THAT class's overloads, never a same-named method elsewhere |
-| `check_deprecations` | `symbols` | Batch deprecation status (version/message/kind) |
+| `check_deprecations` | `symbols` | Batch deprecation status; bare name or `Class::Method`. `status`: `deprecated` / `not_deprecated` / `not_found` |
 | `verify_symbols` | `symbols` | Batch pre-flight: `evidence` + include + signature + deprecation per symbol in one call |
 | `find_example_usage` | `symbol` | Ranked real call-site examples (±3 context lines), `prefer` engine/project, cursor-paged |
 | `suggest_build_cs_deps` | `file_path` | Required Build.cs modules + missing deps for a file (works on uncommitted files) |
@@ -64,7 +64,12 @@ source_query({ action: "find_callers", params: { symbol: "UPrimitiveComponent::S
 // Resolve config/CVar
 config_query({ action: "resolve_setting", params: { file: "DefaultEngine", section: "/Script/Engine.RendererSettings", key: "r.Lumen.TraceMeshSDFs" } })
 config_query({ action: "explain_setting", params: { setting: "r.DefaultFeature.AntiAliasing" } })
+
+// Write a Project Setting (CDO + Default*.ini, like the Project Settings UI)
+config_query({ action: "set_setting", params: { class: "RendererSettings", property: "bEnableRayTracing", value: true, dry_run: true } })
+config_query({ action: "set_setting", params: { class: "GameMapsSettings", properties: { GlobalDefaultGameMode: "/Game/BP_MyGameMode.BP_MyGameMode_C" } } })
 ```
+`set_setting`: `class` (`RendererSettings`/`URendererSettings`/`/Script/Engine.RendererSettings`) or `section`; `property`+`value` or `properties{}`; `post_edit_change` (true); `dry_run`. Only `config` UPROPERTYs. Returns per-property `old_value`/`new_value`/`persist_method`/`restart_required`/`cvar`, `ini_file`, `auto_changed[]` (dependent settings flipped to dodge engine modals: RT → skin-cache shaders; Lumen GI → Lumen reflections + distance fields; rolled back if the write fails). Nothing written → error msg lists `prop: reason`, full result JSON in 2nd content item. `restart_required:true` → restart editor (`editor.restart`).
 
 ## Build.cs Gotchas
 
@@ -153,6 +158,16 @@ editor_query({ action: "list_actor_functions", params: { actor_name: "MyActor_0"
 
 Empty = `UFUNCTION` didn't take, method is private, or wrong actor class. Consumer side: the `unreal-mesh` skill (`call_actor_function`) and `unreal-debugging` skill (`list_actor_functions`).
 
+### Designer-friendly actor checklist
+
+- `UCLASS(meta=(PrioritizeCategories="Fire Light"))` — your categories on top of the Details panel.
+- `/** doc comment */` above each `UPROPERTY`/`UFUNCTION` = editor tooltip. Add `meta=(ClampMin, ClampMax, UIMin, UIMax, Units="cm")`.
+- Editor-only helpers: `#if WITH_EDITORONLY_DATA UPROPERTY() TObjectPtr<UArrowComponent> Arrow; #endif`, create in ctor under `#if WITH_EDITORONLY_DATA` (`CreateEditorOnlyDefaultSubobject<UArrowComponent>`), `bIsEditorOnly` hides it in game.
+- Per-instance look: `OnConstruction(const FTransform&)` → `UMaterialInstanceDynamic::Create(Base, this)` + `SetVectorParameterValue("Color", RandomColor)`; seed from a `UPROPERTY` so it's stable between reconstructs.
+- Sane defaults in-class (`float Speed = 600.f;`), `EditAnywhere` for tuning, `VisibleAnywhere` for components.
+- First C++ class in a **Blueprint-only** project: Tools → New C++ Class in the editor does it all. By hand: `Source/<Proj>/<Proj>.Build.cs` + module `.h/.cpp` (`IMPLEMENT_PRIMARY_GAME_MODULE`), `Source/<Proj>.Target.cs` + `<Proj>Editor.Target.cs`, `"Modules":[{"Name":"<Proj>","Type":"Runtime","LoadingPhase":"Default"}]` in the `.uproject` → regenerate project files → UBT build `<Proj>Editor` with the editor **closed** → relaunch. Live Coding can't add the first module.
+- BP vs C++: small/tuning/level glue → Blueprint (`unreal-blueprints` `build_blueprint_from_spec`); complex/hot-path/editor-closed → C++ + `build.run`.
+
 ## Rules
 
 - **Never guess** `#include` paths or signatures — verify with `source_query`
@@ -161,6 +176,8 @@ Empty = `UFUNCTION` didn't take, method is private, or wrong actor class. Consum
 - `find_callers` for idiomatic usage; `get_symbol_context` for quick definition
 - `config_query("explain_setting")` before changing unfamiliar CVars
 - `check_deprecations` needs one full `source.trigger_reindex` for engine rows; before that it returns `index_state: "empty"` — not a clean bill
+- `check_deprecations` `status: "not_found"` = index can't confirm symbol exists — NOT a clean bill (`deprecated` is false there too; read `status`). `matched_by: "name"` = some symbol of that name is deprecated, class unverified; `deprecated_symbol` names it when known. `matched_by: "qualified"` = exactly that `Class::Method`
+- `find_callers` / `find_callees` / `find_references` take `Class::Method`; narrowed to that class when it has a row, else all same-named symbols
 - A `NOTE: index was built by an older parser` line (or `index_stale: true`) means run `source.trigger_reindex` **for that engine** — each engine version has its own index, so 5.7 being current says nothing about 5.8. Until then a NOT FOUND may just be an unindexed type
 - Non-existent: `get_function_signature`, `get_deprecation_warnings`
 
@@ -175,6 +192,8 @@ Empty = `UFUNCTION` didn't take, method is private, or wrong actor class. Consum
 | `not_found` | neither the symbol nor its class resolves | wrong name entirely |
 
 `class_only` also shows up when the class itself was missed by the indexer, so it means "cannot confirm", not "definitely absent".
+
+While the source indexer is still running (fresh editor launch, `trigger_reindex`), `verify_symbols` adds `index_state:"indexing"` and `read_source` / `get_signature` / `find_references` misses say so in the error — retry after indexing instead of trusting `not_found`. An `index_stale` warning (parser v<4: no UCLASS/USTRUCT member rows, no out-of-line `.cpp` definitions or their call refs) means run `source.trigger_reindex` once.
 
 ## cppreflect_query (v0.17)
 

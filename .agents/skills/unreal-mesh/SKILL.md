@@ -5,7 +5,7 @@ description: Use when working with Unreal Engine meshes, scene spatial queries, 
 
 # Unreal Mesh & Spatial Workflows
 
-**259 actions** (214 core + 45 experimental town gen) via `mesh_query()`. Town gen needs `bEnableProceduralTownGen = true` (off by default, known geometry issues). Architectural composites: `construct_house`, `construct_mansion`, `construct_castle_fortress`, `construct_town`, `create_suspension_bridge`, `create_aqueduct`, `get_composite_info`, `move_volume`, `reload_composite_defaults`, `get_composite_defaults`. All tunables (sizes, wall thicknesses, wing angles, cable sag, fountain tiers) live in `Config/MonolithComposites.json` — edit + `mesh.reload_composite_defaults()` to iterate without editor restart.
+**265 actions** (220 core + 45 experimental town gen) via `mesh_query()`. Town gen needs `bEnableProceduralTownGen = true` (off by default, known geometry issues). Architectural composites: `construct_house`, `construct_mansion`, `construct_castle_fortress`, `construct_town`, `create_suspension_bridge`, `create_aqueduct`, `get_composite_info`, `move_volume`, `reload_composite_defaults`, `get_composite_defaults`. All tunables (sizes, wall thicknesses, wing angles, cable sag, fountain tiers) live in `Config/MonolithComposites.json` — edit + `mesh.reload_composite_defaults()` to iterate without editor restart.
 
 **Offline asset previews (v0.16, `editor` namespace):** `editor_query("capture_scene_preview", {asset_type:"static_mesh"|"skeletal_mesh", asset_path, animation_path?, ...})` renders a mesh to PNG offscreen (skeletal takes an optional `animation_path` + seek); `editor_query("capture_with_overlay", {..., mode:"wireframe"|"normals"|"uv_density"|"lightmap_density"|"shader_complexity"})` for tech-art overlays.
 
@@ -35,13 +35,14 @@ shovel_discover({ namespace: "mesh" })
 
 ## Action Reference
 
-### Mesh Inspection (12)
+### Mesh Inspection (13)
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `get_mesh_info` | `asset_path` | Tri/vert count, bounds, materials, LODs, collision, Nanite, vertex colors |
 | `get_mesh_bounds` | `asset_path` | AABB, extent, sphere radius, volume, area |
 | `get_mesh_materials` | `asset_path` | Per-section material paths + tri counts |
+| `set_static_mesh_material` | `asset_path`, `material` (+`slot` idx \| `slot_name`; neither = all slots) OR `materials[]` (per slot, null/"" skip), `save`? (true) | Set the StaticMesh **asset's** default material (Static Mesh Editor slot) — every placed instance without an override picks it up. Returns `slots[{index,name,old_material,new_material}]`. Per-actor override → `set_actor_material` |
 | `get_mesh_lods` | `asset_path` | Per-LOD tri/vert counts + screen sizes |
 | `get_mesh_collision` | `asset_path` | Collision type, shape counts |
 | `get_mesh_uvs` | `asset_path`, `lod_index`?, `uv_channel`? | UV channels, island count, overlap % |
@@ -58,7 +59,7 @@ shovel_discover({ namespace: "mesh" })
 |--------|-----------|---------|
 | `get_actor_info` | `actor_name` | Class, transform, mesh, materials, mobility, tags, components |
 | `spawn_actor` | `class_or_mesh`, `location`, `rotation`?, `scale`?, `name`?, `folder`?, `properties`?, `strict`? | Spawn StaticMeshActor (path starts with `/`) or class. **`properties` dict** writes UPROPERTYs post-spawn via reflection — primitives, FVector/FRotator/FTransform/FLinearColor, FGameplayTag/FKey, enum-by-name, asset paths, arrays, dotted `Component.Field` (e.g. `"PointLightComponent.Intensity": 450`). `strict:true` (default) rolls back on any write failure. |
-| `move_actor` | `actor_name`, `location`?, `rotation`?, `scale`?, `relative`? | Set or offset transform |
+| `move_actor` | `actor_name` OR `actors[]`, `location`?, `rotation`?, `scale`?, `relative`?, `space`? (`world`\|`local`) | Set or offset transform, one undo. `space:"local"`+`relative` = move along the actor's own axes (`AddActorLocalOffset/Rotation`). `actors[]` → `results[]`; one unknown name fails all |
 | `duplicate_actor` | `actor_name`, `new_name`?, `offset`? | Clone w/ optional offset |
 | `delete_actors` | `actor_names` | Delete placed actors (NOT asset files) |
 | `group_actors` | `actor_names`, `group_name` | Move to folder |
@@ -103,7 +104,7 @@ Prefer these over screenshots for anything with a typed answer — did it move, 
 | `clear_blockout` | `volume_name`, `keep_tagged`? | Remove blockout primitives |
 | `export_blockout_layout` / `import_blockout_layout` | `volume_name`, `layout_json`? | JSON I/O |
 | `scan_volume` | `volume_name`, `ray_density`? | Daredevil scan — walls, floor, ceiling, openings |
-| `scatter_props` | `volume_name`, `asset_paths`, `count`, `min_spacing`?, `seed`? | Poisson disk scatter |
+| `scatter_props` | region: `volume_name` OR `center`+`radius` (+`trace_height`? 10000); meshes: `asset_paths[]` and/or `asset_folder` (+`recursive`? true; StaticMeshes, ≤256); `count`, `min_spacing`?, `seed`?, `random_rotation`?, `random_scale_range`?, `surface_align`?, `collision_mode`? | Scatter props on surfaces. Circle mode = "around this spot" (no volume needed; pair with `editor.get_view_target` for "where I'm looking"); big radius vs small `min_spacing` → spacing auto-widened so props still cover whole circle (`effective_spacing` in result). Region/spacing needing >16M sampler cells → error (raise `min_spacing`). Outliner `Scatter/Props` |
 
 ### Mesh Operations (12) -- `#if WITH_GEOMETRYSCRIPT`, handle-based
 
@@ -201,7 +202,7 @@ Prefer these over screenshots for anything with a typed answer — did it move, 
 | `swap_material_in_level` | `source_material`, `target_material` | Bulk replace |
 | `find_replace_mesh` | `source_mesh`, `target_mesh` | Swap all instances |
 | `set_lod_screen_sizes` | `asset_path`, `screen_sizes` | LOD thresholds |
-| `set_mesh_nanite` | `asset_path`, `enable`?, `position_precision`?, `fallback_percent`? | Enable/disable Nanite on a static-mesh asset (accessor + PostEditChange rebuild). Read state via `get_mesh_info` `nanite_enabled`. |
+| `set_mesh_nanite` | `asset_path` OR `asset_paths[]` (≤200 → `results[]`, `succeeded`/`failed`), `enable`?, `position_precision`?, `fallback_percent`? | Enable/disable Nanite on a static-mesh asset (accessor + PostEditChange rebuild). Read state via `get_mesh_info` `nanite_enabled`. |
 | `find_instancing_candidates` | `min_count`? | Find repeated meshes for HISM |
 | `convert_to_hism` | `mesh`, `actors` | Convert to HISM |
 | `get_actor_component_properties` | `actor_name`, `component_class`? | Read UPROPERTYs |
@@ -215,8 +216,9 @@ Prefer these over screenshots for anything with a typed answer — did it move, 
 | `copy_actor_properties` | `source_actor`, `target_actors` | Copy settings |
 | `call_actor_function` | `actor_name`, `function_name`, `parameters`?, `component`?, `ignore_return`? | Invoke UFunction via reflection (PIE-preferred). Requires FUNC_BlueprintCallable; K2_ fallback; returns `return_value` + `out_params`. Struct/array inputs as UE text-form strings (e.g. `"(X=1,Y=2,Z=3)"`). **Refuses** FUNC_Exec, FUNC_Net (replicated — ProcessEvent bypasses replication routing, so it would run locally and diverge) and latent functions (need a world-managed FLatentActionInfo ProcessEvent can't supply). |
 | `build_navmesh` | -- | Trigger navmesh rebuild |
-| `select_actors` | `actor_names`, `mode`? | Editor selection + camera focus |
-| `snap_to_surface` | `actor_names`, `direction`? | Trace + normal alignment |
+| `select_actors` | `sub_action` (`select`\|`deselect`\|`clear`\|`get`\|`focus`), `actors[]`?, `filter{class, exclude_class, tag, sublevel, center+radius, box{min,max}}`?, `add_to_selection`?, `focus_camera`? | Editor selection + camera focus. `box` = actor location in AABB; `exclude_class` str/array (IsA). Unknown names silently skipped |
+| `set_actor_hidden_in_editor` | `hidden`, `actors[]` and/or `filter` (as select_actors), `persistent`? (false) | Outliner eye. `false` = session-only `SetIsTemporarilyHiddenInEditor` (H key, no undo); `true` = also `bHiddenEd` (saved, undoable). Never affects game/PIE. Returns `actors[]`, `not_found[]`. Unhide before verification screenshots |
+| `snap_to_surface` | `actor_names`, `direction`? | Trace + normal alignment. Seats the BOUNDS face on the hit, so base-pivot and centre-pivot meshes both land flush. |
 | `set_collision_preset` | `actor_name`, `preset` | Set collision profile |
 
 ### Horror Intelligence (4)
@@ -232,7 +234,7 @@ Prefer these over screenshots for anything with a typed answer — did it move, 
 
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
-| `import_mesh` | `files[]`, `destination`, `destination_name`?, `save`?, `replace_existing`?, `combine_meshes`?, `material_import`?, `import_as_skeletal`?, `import_animations`?, ... | FBX/glTF/OBJ import. **Skeletal:** `import_as_skeletal=true` imports as USkeletalMesh (+auto skeleton); `import_animations=true` also imports FBX anim clips (implies skeletal). `destination_name` overrides asset name (avoids `.001` suffix on re-import); if target exists on disk or is still loaded in memory (deleted, not yet GC'd), rename skipped + `category:"Shovel"` entry in `warnings[]`, asset keeps imported name. Multi-file `files[]` + `destination_name` → name ignored + `warnings[]` entry. `save` defaults true and also saves the materials/textures/skeleton the import created next to the mesh (legacy FBX path doesn't return them) → listed in `saved_secondary[]`. `material_import`: `create_new` | `find_existing` | `skip` (or `false`). Returns top-level `warnings[]` + `errors[]` — see "Import diagnostics" below. **VRM tip:** a `.vrm` is usually a glTF binary. VRM4U headless bypass (used by `import.from_url` for VRoid Hub) has produced skel meshes that fail to spawn as actors via MCP. If you only need geometry + materials (no humanoid bones, blendshape clips, spring bones), rename `.vrm` → `.glb` and use `import_mesh`. |
+| `import_mesh` | `files[]`, `destination`, `destination_name`?, `save`?, `replace_existing`?, `combine_meshes`?, `material_import`?, `import_as_skeletal`?, `import_animations`?, `import_uniform_scale`?, `convert_scene_unit`?, ... | FBX/glTF/OBJ import. **Skeletal:** `import_as_skeletal=true` imports as USkeletalMesh (+auto skeleton); `import_animations=true` also imports FBX anim clips (implies skeletal). `destination_name` = asset name given to the importer (no `.001` suffix on re-import; skeleton/physics asset named `<name>_Skeleton`/`<name>_PhysicsAsset`); target already exists + no `replace_existing:true` → error, nothing imported. Multi-file `files[]` + `destination_name` → name ignored + `warnings[]` entry. `save` defaults true and also saves the materials/textures/skeleton the import created next to the mesh (legacy FBX path doesn't return them) → listed in `saved_secondary[]`. `material_import`: `create_new` | `find_existing` | `skip` (or `false`). **Units (FBX only):** `import_uniform_scale` (>0, default 1) scales mesh+skeleton+anim — 100 for a metres FBX (Blender "FBX Units Scale") that otherwise lands at 1/100; `convert_scene_unit:true` converts the file unit to cm. On a skeletal FBX both put the factor on the root bone (root scale ≠ 1) — prefer an FBX already in cm. Returns top-level `warnings[]` + `errors[]` — see "Import diagnostics" below. **VRM tip:** a `.vrm` is usually a glTF binary. VRM4U headless bypass (used by `import.from_url` for VRoid Hub) has produced skel meshes that fail to spawn as actors via MCP. If you only need geometry + materials (no humanoid bones, blendshape clips, spring bones), rename `.vrm` → `.glb` and use `import_mesh`. |
 | `import_meshes_batch` | `tasks: [{ file_path, destination_path, destination_name?, replace_existing?, save? }]`, `fbx_options`? | Per-task `UAssetImportTask` batch in one transaction. Tasks with `save` also save created materials/textures (`saved_secondary[]`); `fbx_options.material_import` accepts `skip`/`false`. Each task gets own destination_name — no `.001` dance for 11 OBJs at once. Returns aggregate `imported[]` + per-task telemetry + top-level `warnings[]`/`errors[]`. |
 | `export_mesh` | `asset_path`, `file_path`, `replace_existing`? | Export `UStaticMesh`/`USkeletalMesh` to disk; extension picks format: **`.fbx`** (FBX exporter) or **`.glb`/`.gltf`** (GLTFExporter; `.glb`=self-contained binary). DCC round-trip, VCS snapshots, deliverables. (`.glb` export also powers `asset.rig_mesh` Meshy upload.) |
 
@@ -354,7 +356,9 @@ Pipeline: floor plans → grid geometry → facades → roofs → streets → sp
 
 **SP8b Architectural Features (5):** `create_balcony`, `create_porch`, `create_fire_escape`, `create_ramp_connector` (ADA-compliant), `create_railing` — all accept `building_context` for auto-orientation, emit `wall_openings`
 
-**SP9 Debug Views (6):** `toggle_section_view`, `toggle_ceiling_visibility`, `capture_floor_plan`, `highlight_room`, `save_camera_bookmark`, `load_camera_bookmark`
+**SP9 Debug Views (6):** `toggle_section_view`, `toggle_ceiling_visibility`, `capture_floor_plan`, `highlight_room`, `save_camera_bookmark`, `load_camera_bookmark` (JSON in `Saved/Monolith/CameraBookmarks`, survive across maps; active viewport)
+
+**Native level bookmarks (4)** = Ctrl+0-9 / numpad bookmarks, stored in the level's WorldSettings (save the level): `set_level_bookmark { index, location?, rotation? }` (moves camera first if given), `jump_to_level_bookmark { index }` (moves ALL level viewports; empty slot → error), `list_level_bookmarks` (`max_bookmarks`, usually 10), `clear_level_bookmark { index | all:true }`. Always registered. Use these when the user says "bookmark 3"; the JSON `save/load_camera_bookmark` are town-gen gated (`bEnableProceduralTownGen`).
 
 **SP10 Furnishing (3):** `furnish_room`, `furnish_building`, `list_furniture_presets`
 
@@ -388,7 +392,7 @@ Pipeline: floor plans → grid geometry → facades → roofs → streets → sp
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `validate_naming_conventions` | `scan_path`? | Flag assets missing SM_/M_/T_ prefixes |
-| `batch_rename_assets` | `pattern`, `replacement` | Find/replace + reference fixup |
+| `batch_rename_assets` | `asset_paths[]`, `find`?/`replace`?, `add_prefix`?/`remove_prefix`?/`add_suffix`?/`remove_suffix`?, `dry_run`? | In-place rename (max 200; order: remove_prefix→remove_suffix→find/replace→add_prefix→add_suffix), redirectors + reference fixup. No folder moves — use `editor.rename_asset` |
 | `generate_proxy_mesh` | `actors` | Merge meshes into proxy |
 | `setup_hlod` | `layer_type`, `cell_size`? | Configure HLOD layers |
 | `analyze_texture_budget` | -- | Streaming pool + top textures |
@@ -466,6 +470,7 @@ Monolith.Composite:House         -- composite type marker
 - **Building on terrain:** `sample_terrain_grid → analyze_building_site → create_foundation → place_building_on_terrain`
 - **Debug building:** `toggle_section_view → toggle_ceiling_visibility → capture_floor_plan → highlight_room`
 - **Architectural details:** `create_balcony / create_porch / create_fire_escape / create_ramp_connector → apply_horror_damage`
+- **Modular kit assembly** (walls/floors from a kit): `get_mesh_bounds` per piece → grid step = bounds extent×2 (usually 100/200/400/500 cm; pivot at corner vs centre changes the offset) → `spawn_actor` at multiples of the step (rotate 90° steps around the pivot) → `duplicate_actor({ offset:[step,0,0] })` to run a wall → `find_replace_mesh` to swap a piece type everywhere (wall → door/window variant, `preview:true` first) → capture. Pieces overlapping at the same plane = z-fighting: check identical locations via `get_level_actors` and nudge/delete duplicates. Copy actors between maps: python (`EditorLevelLibrary`/copy-paste) — no typed action.
 
 ## Gotchas
 

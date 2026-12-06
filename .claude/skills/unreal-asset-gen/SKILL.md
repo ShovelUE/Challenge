@@ -46,7 +46,7 @@ Project Settings → Plugins → Shovel → **Asset Generation**:
 3. **Meshy API Key** → `msy_...` bearer token (Meshy free tier has NO API access — paid plan required)
 4. **Session Credit Cap** → per-session credit ceiling (default 100; resets on restart). Also covers `generate_images` (fal/OpenAI same credit unit).
 5. **Default Content Root** → `/Game/Generated`
-6. **Meshy → Image Model** (text-to-image: nano-banana 3 / nano-banana-2 6 / nano-banana-pro 9 / gpt-image-2 / gpt-image-2-5-flare / -sunburst 9 credits), **3D Model** (meshy-6-lite default 15 credits textured, meshy-6 / meshy-7.1 30, meshy-t2 15 = game topology 100–15k polys), **Target Polycount** (30000), **Topology** (quad).
+6. **Meshy → Image Model** (text-to-image: nano-banana 3 / nano-banana-2-lite 3 / nano-banana-2-1 4 / nano-banana-2 6 / nano-banana-pro 9 / gpt-image-2 / gpt-image-2-5-* / gpt-image-2-6-flare / -sunburst 9 credits; with `pose_mode` nano-banana runs as nano-banana-pro = 9 credits + Pro plan), **3D Model** (meshy-6-lite default 15 credits textured, meshy-6 / meshy-7.1 30, meshy-t2 / meshy-t2.5 15 = game topology 100–15k / 100–30k polys), **Target Polycount** (30000), **Topology** (quad).
 
 Same settings drive `generate_3d` / `remesh_mesh` / `uv_unwrap_mesh` / `retexture_mesh` / `generate_motion` / `list_meshy_animations`. `generate_3d vendor:"fal"`, `remove_background`, `generate_video_audio` need the **fal.ai API Key** (Video Generation section) + Enable Asset Generation.
 
@@ -55,9 +55,9 @@ Same settings drive `generate_3d` / `remesh_mesh` / `uv_unwrap_mesh` / `retextur
 Asset Generation must be enabled. At least one key depending on `backend`:
 
 - **fal.ai API Key** (Video Generation section) — for `backend:"fal"` or `"auto"`; fans out across `FalImageModelsMask`.
-- **OpenAI API Key** (Asset Generation → OpenAI) — for `backend:"openai"` (`https://api.openai.com/v1/images/generations`). Keys: developers.openai.com → API keys. **OpenAI Image Model**: `gpt-image-2.5-flare` (default, fast) | `gpt-image-2.5-sunburst` (quality/precision edits) | `gpt-image-2`.
+- **OpenAI API Key** (Asset Generation → OpenAI) — for `backend:"openai"` (`https://api.openai.com/v1/images/generations`). Keys: developers.openai.com → API keys. **OpenAI Image Model**: `gpt-image-2.6-flare` (default, fast) | `gpt-image-2.6-sunburst` (quality/precision edits) | `gpt-image-2.5-flare` / `-sunburst` | `gpt-image-2` (**deprecated, shuts down 2027-02-10** — log warning). `xhigh`/`max` quality not on gpt-image-2. Calls can take up to ~2 min (timeout 300 s).
 
-Configure **fal.ai Image → Image Models (multi-select)** to override default fan-out (Nano Banana 2 + Flux Schnell + GPT-Image-2 + Flux Dev).
+Configure **fal.ai Image → Image Models (multi-select)** to override default fan-out (Nano Banana 2 + Flux Schnell + GPT Image 2.5 Flare + Flux Dev).
 
 ### For `generate_video` and `generate_video_reference_images`
 
@@ -69,7 +69,7 @@ Project Settings → Plugins → Shovel → **Video Generation** (separate enabl
 4. **Video Models (multi-select)** — 16 fal models, see the model table below.
 5. **Session Credit Cap (USD cents)** — default 500 (=$5); resets on restart. Atomic batch check covers SUM of all N sub-job costs.
 
-Disabled gen domain → clear error pointing at relevant Project Settings.
+The `asset` namespace is HIDDEN (absent from `shovel_discover` and `tools/list`, not an error) until at least one of Enable Asset Gen / Audio Gen / Video Gen is on in Project Settings → Shovel. A domain that's off while another is on → clear error naming its setting.
 
 ## Discovery
 
@@ -139,8 +139,14 @@ Selected via the **multi-select checkbox grid** `Video Models (multi-select)` in
 | Happy Horse v1.1 | `alibaba/happy-horse/v1.1/image-to-video` | 3–15 (int) | 720p / 1080p | – | – | 14 / 18 ¢/s |
 | Wan 3.0 | `alibaba/wan-3.0/image-to-video` | 2–30 (int) | 480p / 720p / 1080p | ✓ (`audio`) | ✓ | 5 / 10 / 20 ¢/s |
 | MiniMax H3 | `minimax/h3/image-to-video` | 5–15 (int) | 480P / 768P / 2K / 4K (720p→768P, 1080p→2K) | – | ✓ | 5 / 6 / 13 / 16 ¢/s |
+| Kling 4 | `kling/v4/image-to-video` | 3–30 (int) | 720p / 1080p / 4k | – | ✓ | 15.7 / 23.5 / 54.9 ¢/s |
+| FLUX 3 | `blackforestlabs/flux-3/image-to-video` | 5–20 (int) | 720p / 1080p / 1440p / 2160p (4k→2160p) | ✓ | – | 17 / 29 / 32 / 47 ¢/s |
+| FLUX 3 Max | `blackforestlabs/flux-3-max/image-to-video` | 5–20 (int) | 720p / 1080p / 2K / 4K | ✓ | ✓ | 17 / 29 / 40 / 80 ¢/s |
+| MiniMax H3 Max | `minimax/h3-max/image-to-video` | 1–15 | 480P / 768P / 1080P | – | ✓ | 5 / 8 / 16 ¢/s |
+| MiniMax H3 Max Turbo | `minimax/h3-max-turbo/image-to-video` | 1–15 | 480P / 768P / 1080P | – | ✓ | 2.5 / 4 / 8 ¢/s |
+| Wan 3.0 Prime | `alibaba/wan-3.0-prime/image-to-video` | 2–30 (int) | 480p / 720p / 1080p | ✓ (`audio`) | ✓ | 6.8 / 14 / 28 ¢/s |
 
-The provider sends only fields a model's schema declares (per-model table in `FalVideoGenProvider.cpp`), so `aspect_ratio`, `seed`, `negative_prompt`, `resolution` are silently skipped where unsupported. `enable_audio` is sent **explicitly** (default false) to every model with a toggle — several default audio ON and bill more.
+The provider sends only fields a model's schema declares (per-model table in `FalVideoGenProvider.cpp`), so `aspect_ratio`, `seed`, `negative_prompt`, `resolution` are silently skipped where unsupported. `resolution` matches case-insensitively (aliases 4k↔2160p, 2k↔1440p, 720p↔768P); a request below a model's lowest tier (e.g. 480p on Kling 4) uses that lowest tier. MiniMax H3 Max always gets `prompt_expansion_mode:"balanced"` (required field). `enable_audio` is sent **explicitly** (default false) to every model with a toggle — several default audio ON and bill more.
 
 Pricing re-verified against fal model pages 2026-09-26 (Veo 3.1 Fast + Kling 3 4K unpublished → estimates); may drift — **the action's response carries the actual `total_cost_cents`** computed per-item; don't trust hand-math.
 
@@ -202,10 +208,10 @@ General-purpose 2D image batch. **Not** for 3D-pipeline inputs — use `asset.ge
 |-------|------|----------|-------|
 | `prompt` | string | yes | ≤ 800 chars. Describes appearance/composition/style. Concept art / icon / scene-ref framing — not 3D-pipeline subjects. |
 | `backend` | string | no | `auto` (default) \| `fal` \| `openai`. `auto` prefers fal if `FalApiKey` is set, else falls back to openai. Explicit values never silently fall back — they error if their key is missing. |
-| `count` | int | no | 1–32. Default `0` → **selected-fal-model count** (backend-parity rule: `backend:"openai"` with default `count` produces the same image count fal would have, all from gpt-image-2). |
+| `count` | int | no | 1–32. Default `0` → **selected-fal-model count** (backend-parity rule: `backend:"openai"` with default `count` produces the same image count fal would have, all from the OpenAI Image Model). |
 | `aspect_ratio` | string | no | `1:1` (default) \| `16:9` \| `9:16` \| `4:3` \| `3:4`. |
 | `transparent` | bool | no | OpenAI and fal GPT-Image 2 / 2.5: `background:"transparent"`. Other fal models have no transparency param → run `remove_background` afterwards. |
-| `quality` | string | no | [openai] `low` \| `medium` (default) \| `high` \| `xhigh` \| `max` (xhigh/max: gpt-image-2.5 only). |
+| `quality` | string | no | [openai] `low` \| `medium` (default) \| `high` \| `xhigh` \| `max` (xhigh/max: gpt-image-2.5 / 2.6 only). |
 | `size` | string | no | [openai] explicit `WxH` — multiples of 16, max edge 3840, ≤3:1, 655k–8.3M px (e.g. `3840x2160`). Overrides `aspect_ratio`; cost scales with area. |
 | `output_format` / `output_compression` | string / int | no | [openai] `png` (default) \| `jpeg` + 0–100. webp rejected (UE can't import it). |
 | `moderation` | string | no | [openai] `auto` \| `low`. |
@@ -219,8 +225,8 @@ General-purpose 2D image batch. **Not** for 3D-pipeline inputs — use `asset.ge
 
 | `backend` | Wire calls | Cost (per image, approx) |
 |---|---|---|
-| `fal` | One queue submit per selected model at `https://queue.fal.run/<slug>` per image. Round-robins images across selected models. | Flux Schnell ~$0.003, Flux Dev ~$0.012, GPT Image 2.5 ~$0.013 (medium), Flux 2 Pro $0.03, Qwen Image 2 $0.035, Flux Pro v1.1 $0.04, gpt-image-2 ~$0.05 (medium), FLUX.2 Flex ~$0.05, Seedream 5 $0.0675, FLUX.2 Max $0.07, Nano Banana 2 $0.08, Nano Banana Pro $0.15. |
-| `openai` | One `POST https://api.openai.com/v1/images/generations` per chunk of 10 images (`n` cap), `model` = OpenAI Image Model setting, explicit `quality` (default medium), returns `data[i].b64_json`. | Token-billed. 1024² ≈ 2.5: low $0.006 / medium $0.013 / high $0.053; gpt-image-2: medium ~$0.05, high ~$0.21. |
+| `fal` | One queue submit per selected model at `https://queue.fal.run/<slug>` per image. Round-robins images across selected models. | Flux Schnell ~$0.003, GPT Image 2.5 ~$0.013 (medium), FLUX 3.1 Fast $0.015, Flux Dev ~$0.025, FLUX 3.1 $0.03, Nano Banana 2.1 ~$0.04, Flux 2 Pro $0.03, Qwen Image 3 $0.04, Flux Pro v1.1 $0.04, gpt-image-2 ~$0.05 (medium), FLUX.2 Flex ~$0.05, Seedream 5 $0.0675, FLUX.2 Max $0.07, Nano Banana 2 $0.08, Nano Banana Pro $0.15. |
+| `openai` | One `POST https://api.openai.com/v1/images/generations` per chunk of 10 images (`n` cap), `model` = OpenAI Image Model setting, explicit `quality` (default medium), returns `data[i].b64_json`. | Token-billed. 1024² ≈ 2.5/2.6 (same token rates): low $0.006 / medium $0.013 / high $0.053; gpt-image-2: medium ~$0.05, high ~$0.21. |
 | `auto` | `fal` if `FalApiKey` is set, else `openai` if `OpenAiApiKey` is set, else error. | — |
 
 ### fal Image Models — multi-select bitmask
@@ -231,7 +237,7 @@ Selected via the **multi-select checkbox grid** `Image Models (multi-select)` in
 |---|---|---|
 | **Nano Banana 2** *(default)* | `fal-ai/nano-banana-2` | Google SOTA fast; ~$0.08/image at 1K. |
 | **Flux Schnell** *(default)* | `fal-ai/flux/schnell` | BFL 12B, 1–4 steps. Cheapest in the set. |
-| **GPT-Image-2** *(default)* | `openai/gpt-image-2` | OpenAI, fine typography. **Note the `openai/` prefix — no `fal-ai/`.** |
+| **GPT-Image-2** *(deprecated — OpenAI shutdown 2027-02-10)* | `openai/gpt-image-2` | OpenAI, fine typography. **Note the `openai/` prefix — no `fal-ai/`.** |
 | **Flux Dev** *(default)* | `fal-ai/flux/dev` | BFL 12B, commercial-friendly. |
 | **Nano Banana Pro** | `fal-ai/nano-banana-pro` | Google quality tier; ~$0.15/image. |
 | **Flux 2 Pro** | `fal-ai/flux-2-pro` | Premium, style transfer; $0.03 floor. |
@@ -239,8 +245,11 @@ Selected via the **multi-select checkbox grid** `Image Models (multi-select)` in
 | **Seedream 5 Pro** | `bytedance/seedream/v5/pro/text-to-image` | ByteDance; $0.0675/image; no seed. |
 | **FLUX.2 Max** | `fal-ai/flux-2-max` | BFL top tier; $0.07 first MP (no `num_images`). |
 | **FLUX.2 Flex** | `fal-ai/flux-2-flex` | BFL tunable; ~$0.05/MP. |
-| **Qwen Image 2** | `fal-ai/qwen-image-2/text-to-image` | Alibaba; $0.035; strong in-image text; honours `negative_prompt`. |
-| **GPT Image 2.5 Flare / Sunburst** | `openai/gpt-image-2.5/{flare,sunburst}/text-to-image` | OpenAI via fal; ~$0.013 at medium; transparency supported. |
+| **Qwen Image 3** | `alibaba/qwen-image-3/text-to-image` | Alibaba; $0.04; strong in-image text; honours `negative_prompt`. Short id `qwen-image-3` (setting entry still `QwenImage2`; Qwen Image 2 deprecated on fal). |
+| **GPT Image 2.5 Flare / Sunburst** | `openai/gpt-image-2.5/{flare,sunburst}/text-to-image` | Flare *(default)*. OpenAI via fal; ~$0.013 at medium; transparency supported. |
+| **Nano Banana 2.1** | `google/nano-banana-2.1` | Google; token-billed ≈ $0.04 at 1K; sized like Nano Banana 2. Short id `nano-banana-2.1`. |
+| **FLUX 3.1** | `blackforestlabs/flux-3.1/text-to-image` | BFL; $0.03 1K. `aspect_ratio` + `resolution:"1k"`; no seed / num_images; `negative_prompt` folded into prompt ("Avoid: …"). |
+| **FLUX 3.1 Fast** | `blackforestlabs/flux-3.1/fast/text-to-image` | BFL; $0.015 1K; same shape as FLUX 3.1. |
 
 Nano Banana 2 / Pro are sized via `aspect_ratio` + `resolution: "1K"` (they have no `image_size`); the rest via `image_size` presets. Slugs verified 2026-09-26 against fal's model pages; pricing best-effort and may drift — `items[i].credits_spent` is the authoritative actual.
 
@@ -268,8 +277,10 @@ Nano Banana 2 / Pro are sized via `aspect_ratio` + `resolution: "1K"` (they have
 | `motion_prompt` | string | no | Text-to-motion (≤400 chars) instead of a library clip: `motion_duration` 2–10 s, `motion_mode` `prime` (10 credits) \| `swift` (3). Biped rigs only. |
 | `import_basic_animations` | bool | no | Default `true` — the rig result's free walking + running clips import as extra AnimSequences on the new skeleton (`basic_animation_paths`). |
 | `remove_background` | bool | no | Default `true` — stage-1 image with clean background. |
-| `ai_model` / `topology` / `target_polycount` | | no | Image-to-3d model (meshy-6-lite \| meshy-6 \| meshy-7.1 \| meshy-t2 \| latest) / quad\|triangle / 100–300k (t2: ≤15k). Defaults: Project Settings. |
-| `enable_pbr` / `texture_resolution` / `texture_prompt` / `geometry_resolution` | | no | PBR maps; 2k\|4k\|8k (not on 6-lite); texture guidance; standard\|2k\|4k (7.1/latest, +5 credits). |
+| `ai_model` / `topology` / `target_polycount` | | no | Image-to-3d model (meshy-6-lite \| meshy-6 \| meshy-7.1 \| meshy-t2 \| meshy-t2.5 \| latest) / quad\|triangle / 100–300k (t2: ≤15k, t2.5: ≤30k). t2/t2.5 send `model_type: smart-topology`, ignore topology. Defaults: Project Settings. |
+| `auto_polycount` | boolean | no | meshy-t2.5 only — Meshy picks the polycount (no target_polycount). |
+| `texture_model` | string | no | `meshy-7` \| `meshy-n1` (2k, no PBR/texture_prompt) \| `meshy-6-lite` (2k). Default per ai_model; meshy-6-lite at 4k/8k auto-sends `meshy-7`. Same cost. Multi-image rejects `meshy-6-lite`. |
+| `enable_pbr` / `texture_resolution` / `texture_prompt` / `geometry_resolution` | | no | PBR maps; 2k\|4k\|8k (6-lite 4k/8k via auto texture_model meshy-7: 15/20 credits); texture guidance; standard\|2k\|4k (7.1/latest, +5 credits). |
 | `auto_rig` | boolean | no | `true` default. Set `false` for a refined static mesh only (prefer `generate_3d` for props). **Quadrupeds / non-bipeds**: Meshy's animation library is biped-only — auto-rig will technically succeed but motion will look broken. For non-bipeds set `auto_rig: false` and animate in UE. |
 
 > **❌ Don't import N characters into one folder.** Every Meshy FBX names its material `Material_1` + texture `texture_0`; same-folder imports clobber (each `texture_0` overwrites the last) → all characters share ONE material and render uniform grey. Give each character its **own `destination` subfolder**.
@@ -301,10 +312,10 @@ Download + UE import runs to 100%. HTTP 429 / `NoMoreConcurrentTasks` / 5xx are 
 | Param | Notes |
 |---|---|
 | `prompt` | text → Meshy text-to-image → image-to-3d (describe ONE object, full view, neutral bg). One of prompt / images. |
-| `images` | 1–4 local paths or URLs of the same object. 1 → image-to-3d, 2–4 → multi-image-to-3d (not meshy-t2). Locals: data URI (Meshy) / fal CDN upload (fal). |
+| `images` | 1–4 local paths or URLs of the same object. 1 → image-to-3d, 2–4 → multi-image-to-3d (not meshy-t2 / t2.5). Locals: data URI (Meshy) / fal CDN upload (fal). |
 | `vendor` | `meshy` (default) \| `fal` (image input required) |
-| `fal_model` | `hunyuan3d-3.1` (default; $0.375 +$0.15 PBR / multi-view / face count, up to 4 views) \| `trellis-2` ($0.30) \| `rodin-v2.5` ($0.40, ≤5 views) \| `tripo-h3.1` ($0.30; `topology:"quad"` +$0.05) |
-| `ai_model`, `topology`, `target_polycount`, `texture`, `enable_pbr`, `texture_resolution`, `texture_prompt`, `geometry_resolution`, `auto_size`, `origin_at`, `pose_mode` | Meshy image-to-3d knobs (see generate_animated_3d). `target_polycount` / `enable_pbr` / `texture` also map onto fal models. |
+| `fal_model` | `hunyuan3d-3.1` (default; $0.375 +$0.15 PBR / multi-view / face count, up to 4 views) \| `hunyuan3d-3.6` ($1.40 textured / $0.60 `texture:false`; multi-view $2.00 / $0.80; ≤4 views = front + back/left/right; `target_polycount` → `face_count` 1k–2M) \| `trellis-2` ($0.30) \| `rodin-v2.5` ($0.40, ≤5 views) \| `tripo-h3.1` ($0.30; `topology:"quad"` +$0.05) |
+| `ai_model`, `topology`, `target_polycount`, `auto_polycount`, `texture`, `enable_pbr`, `texture_resolution`, `texture_model`, `texture_prompt`, `geometry_resolution`, `auto_size`, `origin_at`, `pose_mode` | Meshy image-to-3d knobs (see generate_animated_3d). `target_polycount` / `enable_pbr` / `texture` also map onto fal models. |
 | `destination` / `asset_name` | default `/Game/Generated/Meshes`, `SM_Meshy_<job>` / `SM_Fal_<job>` |
 
 GLB imported via Interchange → `UStaticMesh` + materials + textures. **Returns** `{ static_mesh_path, created_assets[], meshy_task_id (reuse!), image_task_id?, mode, thumbnail_url?, local_model_path, credits_spent }` (fal: `fal_model`, `cost_cents`). Meshy credits: text-to-image 3–9 + image-to-3d 5–35 (mesh-only 5/20, textured 15/30, 8k 20/35 by model).
@@ -317,7 +328,7 @@ Input — exactly one of: `asset_path` (UE Static/SkeletalMesh → exported GLB 
 |---|---|---|
 | `remesh_mesh` | `target_polycount` 100–300k (default 30000), `topology` quad\|triangle, `decimation_mode` 1–4 | 5 |
 | `uv_unwrap_mesh` | — (≤40k faces; output triangulated, **untextured** — follow with `retexture_mesh enable_original_uv:true`) | 5 |
-| `retexture_mesh` | `text_style_prompt` OR `style_image` (path/URL), `ai_model` (meshy-6-lite\|meshy-6\|meshy-7\|latest), `enable_original_uv`, `enable_pbr`, `texture_resolution` 2k\|4k\|8k, `remove_lighting` | 10 (8k: 15) |
+| `retexture_mesh` | `text_style_prompt` OR `style_image` (path/URL), `ai_model` (meshy-6-lite\|meshy-6\|meshy-7\|meshy-n1 (2k, no PBR)\|latest=meshy-7), `enable_original_uv`, `enable_pbr`, `texture_resolution` 2k\|4k\|8k, `remove_lighting` (not sent for 6-lite / n1 — Meshy 400s) | 10 (8k: 15) |
 
 Each imports a NEW StaticMesh (`SM_Remesh_/SM_UV_/SM_Retex_<job>` or `asset_name`) and returns `meshy_task_id` for chaining (e.g. generate_3d → remesh → retexture).
 
@@ -328,7 +339,7 @@ Each imports a NEW StaticMesh (`SM_Remesh_/SM_UV_/SM_Retex_<job>` or `asset_name
 
 ## `asset.remove_background`
 
-`texture_path` (UE Texture2D, exported to PNG) OR `image` (path/URL); `model` `birefnet` (BiRefNet v2, default, near-free; `birefnet_variant` e.g. `"General Use (Heavy)"`, `"Portrait"`, `"Matting"`) \| `bria` (RMBG 2.0, $0.018, best hair/edges); `destination` (default `/Game/Generated/Images/<name>_NoBG`). Imports RGBA PNG → `UTexture2D`.
+`texture_path` (UE Texture2D, exported to PNG) OR `image` (path/URL); `model` `birefnet` (BiRefNet v2, default, near-free; `birefnet_variant` e.g. `"General Use (Heavy)"`, `"Portrait"`, `"Matting"`) \| `bria` (RMBG 2.0, $0.018, best hair/edges) \| `rmbg-3` (Bria RMBG 3, $0.018; optional `prompt` naming the subject to keep, rmbg-3 only); `destination` (default `/Game/Generated/Images/<name>_NoBG`). Imports RGBA PNG → `UTexture2D`.
 
 ## `asset.generate_video_audio`
 
@@ -472,5 +483,7 @@ Read on demand when taking a generated character to grounded + upright + walking
 ## Related
 
 - `shovel.get_async_job({ job_id })` — poll any async job
+- **unreal-asset-import** skill — all 19 `import.*` actions (Fab/Megascans, Sketchfab, Poly Haven, ambientCG, Quaternius, VRoid, URL/ZIP/folder)
+- `import_query("from_polyhaven", { model_uid, destination?, allow_any_license? })` — CC0 Poly Haven asset by slug, async (`job_id` → poll). Model → StaticMesh (glTF preferred); texture → `MI_<slug>` on `/Game/Shovel/Materials/M_Shovel_PBR_Standard`; HDRI → TextureCube. **Alpha / cut-outs:** Poly Haven glTFs declare `alphaMode:MASK` but ship an RGB diffuse JPG — the alpha is a separate `Alpha` map. Shovel downloads it, writes `<diffuse>_alpha_<res>.png` (RGBA) and repoints the glTF image → Interchange builds a masked two-sided MI (parent `MI_Default_Mask_DS`). Result: `alpha_merged` (true/false, only present when the asset has an Alpha map) + `warnings[]` on a failed merge (import still succeeds, material opaque). Texture sets with an `Alpha` map → `opacity` role, MI parented to `M_Shovel_PBR_Masked` (Masked + TwoSided, `Opacity` param → OpacityMask); result `masked`. Poly Haven `Mask` maps are region masks, not alpha — ignored.
 - `ui.import_texture_from_bytes` — the underlying texture-import primitive that `generate_image` ultimately calls
 - `mesh.scale_actor` / mesh batch tools — for post-import scale fixes if `size_class` heuristics don't match your scene unit conventions

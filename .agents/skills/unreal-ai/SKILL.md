@@ -22,7 +22,7 @@ description: Use when authoring AI via Shovel MCP — behavior trees, blackboard
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `create_behavior_tree` | `save_path`, `name`, `blackboard_path?` | Create BT asset |
-| `build_behavior_tree_from_spec` | `save_path`, `spec` | One-shot BT from JSON |
+| `build_behavior_tree_from_spec` | `save_path`, `spec`, `strict_mode`? | One-shot BT from JSON. Spec = `{root, blackboard_path? \| blackboard?:{keys:[{name,type}]}}` (inline BB saved next to BT as `BB_*`). Node = `{type (alias node_class), name?, properties?, decorators?:[{class, properties?}], services?:[{class, properties?}], children?}`; root must be composite. `FValueOrBBKey_*` props (e.g. `BTTask_SetKeyValueName.Value`) take a plain value, `{key:"BBKey"}`, or `"(DefaultValue=...)"`. `strict_mode:true` = any skipped node OR failed property aborts, nothing saved |
 | `export_bt_spec` / `import_bt_spec` | `asset_path`, `spec?` | Round-trip tree as JSON |
 | `add_bt_node` | `asset_path`, `node_class`, `parent_id?` | Add composite/task; parent_id null = root |
 | `remove_bt_node` / `move_bt_node` / `reorder_bt_children` | `asset_path`, `node_id`, ... | Structural edits |
@@ -96,7 +96,7 @@ description: Use when authoring AI via Shovel MCP — behavior trees, blackboard
 | `add_nav_bounds_volume` | `location`, `extent` | Bounds for navmesh build |
 | `build_navigation` | — | **Async**; returns `async_job_id` |
 | `get_nav_build_status` / `get_navmesh_stats` | — | Poll / stats |
-| `get_navmesh_config` / `set_navmesh_config` | `properties` | Agent size, cell size, etc. |
+| `get_navmesh_config` / `set_navmesh_config` | set: flat opt `agent_radius`, `agent_height`, `cell_size`, `cell_height`, `tile_size`, `agent_max_slope`, `agent_max_step_height`, `resolution_params[3]`, `runtime_generation` (Static\|DynamicModifiersOnly\|Dynamic, case-insens.) | Agent size, cell size, etc. Both return `runtime_generation` (current mode). Mode set on level RecastNavMesh actor via reflection + PostEditChange; bad name → error, nothing changed. Setting `Static` also writes it to DefaultEngine.ini (engine behavior). Rebuild after. |
 | `get_nav_system_config` / `configure_nav_agent` | `agent?` | Multi-agent config |
 | `find_path` / `test_path` | `start`, `end`, `agent?` | Pathfinding query |
 | `project_point_to_navigation` / `get_random_navigable_point` / `navigation_raycast` | `point?`, `radius?` | Spatial helpers |
@@ -117,7 +117,7 @@ description: Use when authoring AI via Shovel MCP — behavior trees, blackboard
 | `get_perception_config` / `validate_perception_setup` | `asset_path` | Inspect / lint. Returns `component_source` |
 | `add_stimuli_source_component` / `configure_stimuli_source` | `actor_path`, `auto_register?`, `senses?` | Source side |
 | `get_ai_system_config` | — | Global AI system state |
-| `add_perception_to_actor` | `actor_path`, `senses[]?`, `register_as_source?` | One-shot perception on live actor (no AIController authoring). Adds `AIPerceptionComponent` for requested senses, optionally stimuli source. Idempotent. |
+| `add_perception_to_actor` | `actor_bp_path`, `senses[]` (Sight/Hearing/Damage), `sight_radius?`=1500, `hearing_range?`=3000 | One-shot perception on ANY Actor BP. Reuses an existing perception component (own / parent BP / C++ parent → `component_source`, `perception_component_added:false`); only adds one when none exists. Idempotent. |
 
 ### BT-to-GAS bridge (1)
 | Action | Key Params | Purpose |
@@ -145,7 +145,7 @@ All `runtime_*` actions require PIE — error if not active.
 | `runtime_get_bt_state` / `runtime_get_bt_execution_path` | `actor_path` | BT introspection |
 | `runtime_start_bt` / `runtime_stop_bt` | `actor_path`, `bt_path?` | Force restart/stop |
 | `runtime_get_st_active_states` / `runtime_send_st_event` | `actor_path`, `event?` | StateTree live |
-| `runtime_get_perceived_actors` / `runtime_check_perception` / `runtime_report_noise` | `actor_path`, ... | Perception probe |
+| `runtime_get_perceived_actors` / `runtime_check_perception` / `runtime_report_noise` | `actor_path`, ...; noise: `location`, opt `loudness`, `instigator`, `tag`, `max_range` (cm, >=0; 0 = unlimited) | Perception probe. Noise heard only if dist <= `max_range * loudness` (when >0) AND <= listener HearingRange * loudness; response echoes `max_range` |
 | `runtime_run_eqs_query` | `querier_actor`, `query_path` | Fire EQS now |
 | `runtime_find_smart_objects` | `actor_path`, `tags?` | Live SO lookup |
 | `runtime_move_to_location` / `runtime_move_to_actor` / `runtime_stop_movement` | `actor_path`, `target` | Movement |
@@ -265,7 +265,7 @@ ai_query({ action: "runtime_run_eqs_query", params: { querier_actor: "Persistent
 - **BT node classes come from `list_bt_node_classes`** — mismatched names fail loudly.
 - **Scaffolding builds full stacks** — don't stack on existing setups; each call creates new BT/BB/AIC.
 - **`asset_path` vs `save_path`**: `save_path` (no class suffix) for create; full `asset_path` (`/Game/.../Name`) for edit. `list_*` first if unsure.
-- **BT spec nodes use `type`** (`Selector`/`Sequence`/`SimpleParallel` or a class like `BTTask_Wait`); decorators/services use `class`. `node_class` is only what `export_bt_spec` reports.
+- **BT spec nodes use `type`** (`Selector`/`Sequence`/`SimpleParallel` or a class like `BTTask_Wait`), `node_class` accepted as alias (so `get_behavior_tree` output can be fed back). Decorators/services use `class` (alias `type`/`node_class`); entries with no class are reported in `skipped_nodes` (strict_mode aborts).
 - **Perception/stimuli on parent BP or C++ parent** are found and edited in place: `component_source` = `blueprint` | `inherited_blueprint` (edit goes to this BP's override, parent untouched) | `native` (this BP's CDO component). Don't add a second one.
 - **Perception `affiliation`**: `DetectEnemies`, `DetectFriendlies`, `DetectNeutrals`, `DetectAll`. Default usually too broad.
 - **Mass traits dedupe-checked** — `list_mass_traits` first to avoid "duplicate trait".

@@ -94,6 +94,10 @@ One-way dependency: nothing under the test dir may need what `Scripts/` produces
 - **Game thread** — long scripts block editor UI. Don't `time.sleep(60)`.
 - Threads/async inside the script don't capture output, and an exception raised there is invisible to `had_python_error` — only what happens before the script returns is captured. Same for tick/Slate callbacks the script registers. Write results to a file and read it back if you need those.
 - Both `unreal.log_error()` and `print()` captured.
+- `HitResult` has no attribute access and no `break_hit_result`: use `hit.to_tuple()` (18 slots; `[4]` location, `[5]` impact point, `[7]` impact normal, `[9]` hit actor). `line_trace_single` returns `None` on a miss.
+- `NavigationSystemV1.project_point_to_navigation` returns the QUERY point unchanged when nothing projects (no failure flag) — compare to the input; `k2_project_point_to_navigation` doesn't exist.
+- `EditorAssetLibrary.load_asset` / `duplicate_asset` return `None` while PIE runs.
+- AI helpers: `unreal.AIHelperLibrary` (not `AIBlueprintHelperLibrary`).
 - One file per call, named `<slug>_<unix>_<counter>.py`. Auto-pruned to the newest 1000.
 
 ## Example

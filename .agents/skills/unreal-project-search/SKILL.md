@@ -25,7 +25,8 @@ Project plugins use the `.uplugin` MountPoint (defaults to `/<PluginName>/`). Mo
 |--------|--------|---------|
 | `search` | `query`, `limit`?, `asset_class`? | FTS5 across asset metadata and graph-node metadata. `asset_class` filters to one or more classes (string or array), case-insensitive, applied INSIDE the SQL so `limit` counts matching rows |
 | `find_references` | `asset_path` | All assets referencing |
-| `find_by_type` | `asset_type`, `module`? | List by type, optional plugin filter |
+| `find_by_type` | `asset_type`, `path_prefix`? (`/Game/Megascans` — folder-bounded, no `/Game/FooBar` bleed), `module`?, `limit`? (100), `offset`? | List by type, sorted by path; filters applied in SQL so paging is exact |
+| `add_feature_pack` | `list:true` (+`details`) OR `pack` (stem `TP_ThirdPersonBP`, template folder, ident, or abs `.upack`/`manifest.json`), `install_path`? (`/Game`) | = Content Browser "Add Feature or Content Pack" (e.g. Third Person into an existing project). `list` first. Returns `imported_packages[]`, `new_files[]` (Config/Source copies — C++ packs need a rebuild), `warnings`. |
 | `get_asset_details` | `asset_path` | Metadata |
 | `get_stats` | — | Counts by type, module_breakdown, freshness |
 | `export_asset_text` | `asset_path`, `object_filter`?, `grep_pattern`?, `context_lines`?, `max_bytes`? | Whole-asset T3D dump + grep. Escape hatch when no typed read exposes the surface you need. `grep_pattern` returns matches with context; `max_bytes` is a hard budget |
@@ -127,7 +128,7 @@ project_query({ action: "search", params: { query: "Health" } })
 
 ## Tips
 
-- Index builds on first launch, auto-updates — `shovel_reindex()` to force rebuild
+- Index builds on first launch, auto-updates — `shovel_reindex()` = incremental delta, `shovel_reindex({force:true})` = full wipe + rebuild
 - FTS5 covers asset and graph-node metadata only — variables and parameters are structured rows, read them with `get_asset_details`
 - `find_references` for dep chains before delete/rename
 - Combine w/ domain tools: search → inspect w/ `blueprint_query`, `material_query`, etc.
@@ -147,6 +148,6 @@ New read-only query namespaces (mine project artifacts via EngineSource.db, $0 L
 - `pipeline_query` (2) — composer pipelines (PR review, release readiness)
 - `reflect_query` (1) — force reflection-index rebuild
 
-Audit actions added to existing ns: `material/audit_orphan_materials`, `niagara/audit_cross_asset_refs`, `blueprint/audit_cdo_drift`, `project/audit_orphan_assets`, `source/audit_module_dep_reality`.
+Audit actions added to existing ns: `material/audit_orphan_materials`, `niagara/audit_cross_asset_refs`, `blueprint/audit_cdo_drift`, `project/audit_orphan_assets` (pages over a name-sorted list, so `cursor` pages don't overlap; default scope = `/Game` + project's own plugin mounts (`<Project>/Plugins`, Shovel excluded) — engine plugin mounts like `/Niagara`, `/MeshPartition` skipped; opt `root` e.g. `"/Game/Props"` or `"/Niagara"` → only that subtree, trailing `/` + case ignored, echoed as `root`; `root:"*"` (or `"/"`) = every mount; response `scope` project\|root\|all + `roots` list; changing `root`/`asset_class_filter` invalidates a `cursor`), `source/audit_module_dep_reality` (a source reindex after upgrading fixes project symbols mis-attributed to engine modules).
 
 Offline (editor closed): same query surface via `Tools/MonolithQuery` exe / `Scripts/shovel_offline.py`.

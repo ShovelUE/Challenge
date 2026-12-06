@@ -84,10 +84,10 @@ All asset paths follow UE content browser format (no .uasset extension):
 | Action | Key Params | Purpose |
 |--------|-----------|---------|
 | `get_module_inputs` | `asset_path`, `emitter`, `module_node` | List inputs (incl. DI curve data; short names) |
-| `add_module` | `asset_path`, `emitter`, `module_path`, `stage` | Add module to emitter stage |
-| `remove_module` | `asset_path`, `emitter`, `module_node` | Remove module |
+| `add_module` | `asset_path`, `emitter`, `module_path`, `stage` | Add module to emitter stage. Refuses (error, nothing changed) if the stage's stack chain is broken, instead of tripping the engine assert |
+| `remove_module` | `asset_path`, `emitter`, `module_node` | Remove module. Returns `stack_valid` (+ `warning` → undo 'Remove Module' if false) |
 | `clear_emitter_modules` | `asset_path`, `emitter`, `usage`? | Remove ALL modules (optional stage filter) |
-| `move_module` | `asset_path`, `emitter`, `module_node`, `new_index` | Reorder (preserves overrides) |
+| `move_module` | `asset_path`, `emitter`, `module_node`, `new_index` | Reorder (preserves overrides). Validates the chain before/after; failed splice restores original position and errors |
 | `set_module_enabled` | `asset_path`, `emitter`, `module_node`, `enabled` | Enable/disable |
 | `set_module_input_value` | `asset_path`, `emitter`, `module_node`, `input`, `value` | Literal value. Auto-detects CustomHlsl, uses pin defaults. |
 | `set_module_input_binding` | `asset_path`, `emitter`, `module_node`, `input`, `binding` | Bind input to parameter |

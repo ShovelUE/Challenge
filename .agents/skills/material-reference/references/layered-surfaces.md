@@ -44,7 +44,7 @@ Paint up to ~3 material layers onto one mesh via a per-mesh paint texture; blend
 ## Texture import gotchas
 
 - **sRGB OFF for every non-color texture:** masks, packed ORM, height/displacement, roughness, metallic, AO. sRGB **on** only for BaseColor/albedo and emissive color. Left on → washed-out, wrong mask/height values.
-- **ORM packing (Quixel/Megascans):** **R = AO, G = Roughness, B = Metallic**. Sample the matching channel into each output (see `unreal-materials` graph_spec ORM example).
+- **ORM packing (Quixel/Megascans):** **R = AO, G = Roughness, B = Metallic**. Other sources differ (MRA: R = Metal, G = Rough, B = AO) — verify per pack. Sample the matching channel into each output (see `unreal-materials` graph_spec ORM example).
 - **Megascans height:** the displacement map ships only with the **high-quality** download; medium/low omit it, and some surfaces have none (check the asset's map list).
 
 ## Decision checklist

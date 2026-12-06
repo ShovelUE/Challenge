@@ -1,19 +1,20 @@
 ---
 name: unreal-pie-input
-description: Use when simulating keyboard, mouse, or wheel input inside a running Play-In-Editor session via Shovel MCP, or when driving the player controller / Enhanced Input directly. Triggers on PIE input, simulate key, press key, key down, key up, type text, click, double click, right click, mouse move, drag, scroll wheel, mouse wheel, control rotation, look direction, inject input action, spectator camera, free fly, autonomous gameplay verification, drive PIE, simulate input.
+description: Use when simulating keyboard, mouse, or wheel input inside a running Play-In-Editor session via Shovel MCP, or when driving the player controller / Enhanced Input directly. Triggers on PIE input, simulate key, press key, key down, key up, key axis, mouse axis, mouse look delta, gamepad stick, analog axis, hold key, modifiers, player index, split-screen input, type text, click, double click, right click, mouse move, drag, scroll wheel, mouse wheel, control rotation, look direction, inject input action, spectator camera, free fly, autonomous gameplay verification, drive PIE, simulate input.
 ---
 
 # Unreal PIE Input Simulation
 
-**14 actions** in the `pie` namespace, dispatched via `pie_query({ action, params })`. Two families.
+**15 actions** in the `pie` namespace, dispatched via `pie_query({ action, params })`. Two families.
 
-**Device input** — keyboard: `press_key`/`key_down`/`key_up` take `route` (`auto` default): Slate focus path only if the PIE viewport holds keyboard focus (then UMG sees keys too), else **game input** via viewport client → PlayerController/Enhanced Input. MCP-driven editor is backgrounded → auto = game, and keys still move the pawn. Result reports `route`. Wheel reaches widgets + gameplay. Mouse buttons split two ways: `click`/`mouse_down`/`mouse_up`/`double_click` deliver **game input only** (player controller, no UMG); `widget_click` routes through Slate so **UMG buttons fire OnClicked**. See [Clicking UMG widgets](#clicking-umg-widgets--when-pieclick-isnt-enough).
+**Device input** — keyboard: `press_key`/`key_down`/`key_up` take `route` (`auto` default): Slate focus path only if the PIE viewport holds keyboard focus (then UMG sees keys too), else **game input** via viewport client → PlayerController/Enhanced Input. MCP-driven editor is backgrounded → auto = game, and keys still move the pawn. Result reports `route`. `press_key` is **non-blocking** (Down now, Up a few frames later from a ticker). Analog keys (MouseX, sticks, triggers) → `key_axis` (game input only). Wheel reaches widgets + gameplay. Mouse buttons split two ways: `click`/`mouse_down`/`mouse_up`/`double_click` deliver **game input only** (player controller, no UMG); `widget_click` routes through Slate so **UMG buttons fire OnClicked**. See [Clicking UMG widgets](#clicking-umg-widgets--when-pieclick-isnt-enough).
 
 | Action | Purpose |
 |--------|---------|
-| `press_key` | Full keyboard tap (Down → hold → Up), optionally repeated |
+| `press_key` | Keyboard/gamepad-button tap (Down → hold frames → Up), non-blocking, optionally repeated |
 | `key_down` | Press and hold a key (movement: W/A/S/D) |
 | `key_up` | Release a previously-held key |
+| `key_axis` | Analog key value (MouseX/Y delta, Gamepad_LeftX…, trigger axis), held N frames/seconds, auto-zeroed |
 | `type_text` | Type a string into the focused text widget |
 | `mouse_move` | Move cursor to viewport-local (x, y) |
 | `click` | Single mouse click at (x, y) — **game input only**, no UMG |
@@ -94,12 +95,18 @@ Unknown names → `-32602` with hint. Full list: `python_query.execute_script` r
 
 ## Modifiers
 
-Every action accepts optional `modifiers: ["Ctrl", "Shift", "Alt", "Cmd"]`. Per-event via `FModifierKeysState` — **no separate Ctrl-down injection**.
+Every action accepts optional `modifiers`: array `["Ctrl","Shift","Alt","Cmd"]` or comma string `"ctrl,shift"`. Case-insensitive; also `option`, `win`/`meta`, and left/right forms (`RightShift`, `rctrl`, `LeftAlt`…). Unknown name → `-32602`.
+- **Slate route** (`route:"slate"`, `widget_click`, `wheel`, Slate side of mouse moves): carried natively in `FModifierKeysState`.
+- **Game route** (keys, `key_axis`, `click`/`double_click`/`mouse_down`/`mouse_up`): sent as real modifier key presses (LeftControl…) around the main key/button, so Enhanced Input chords + legacy `bCtrl` mappings see them. Non-blocking `press_key`/`key_axis`: modifiers go down 2 frames before the key, up 2 frames after. `mouse_down` presses them and leaves them down → pass the same `modifiers` to `mouse_up` (same for `key_down`/`key_up`).
 
 ```
 pie_query({ action: "press_key", params: { key: "S", modifiers: ["Ctrl"] } })   // Ctrl-S
 pie_query({ action: "click",     params: { x: 200, y: 300, modifiers: ["Shift"] } })   // Shift-click
 ```
+
+## Player index
+
+`player_index` (default 0) on `press_key`/`key_down`/`key_up`/`key_axis`/`click`/`double_click`/`mouse_down`/`mouse_up` (+ control family). Resolves `GetPlayerController(pieWorld, i)`, stamps events with that player's **primary input device** (`IPlatformInputDeviceMapper::GetPrimaryInputDeviceForUser(PC->GetPlatformUserId())`), and the game viewport client routes them to the owning local player (`GetLocalPlayerFromInputDevice`). Player with no device of its own (split-screen P2, no gamepad) → sent straight to `APlayerController::InputKey`; result `delivery:"player_controller"` (else `"viewport"`) + `warning` if `bFilterInputByPlatformUser` is on (PC drops it). `route:"slate"` with `player_index>0` → `-32602` (Slate focus = user 0); `auto` → game. Results add `player_index`, `input_device_id`, `delivery`. Unknown index → error "No player controller at player_index N". Multi-client PIE (separate windows/worlds): index is within the first PIE world.
 
 ## Action reference
 
@@ -107,20 +114,27 @@ pie_query({ action: "click",     params: { x: 200, y: 300, modifiers: ["Shift"] 
 
 | Param | Type | Required | Default | Notes |
 |-------|------|----------|---------|-------|
-| `key` | string | ✓ | — | EKeys name. |
-| `modifiers` | array | | `[]` | Subset of `Ctrl/Shift/Alt/Cmd`. |
-| `hold_ms` | number | | `50` | Hold between Down and Up. Clamped 0–500. **Blocks the game thread**, so prefer short values. |
-| `repeats` | number | | `1` | Number of taps. Clamped 1–32. |
+| `key` | string | ✓ | — | EKeys name, digital only (analog → `key_axis`). |
+| `modifiers` | array\|string | | `[]` | See Modifiers. |
+| `hold_frames` | number | | `2` | Min engine frames between Down and Up. Clamped 1–3600. |
+| `hold_seconds` | number | | `0` | Min wall-clock seconds between Down and Up. 0–60. Both minimums must pass. |
+| `hold_ms` | number | | — | Non-blocking: counts as `hold_seconds = hold_ms/1000`. `blocking:true`: sleep, clamped 0–500, default 50. |
+| `repeats` | number | | `1` | Taps, 1–32, spaced 2 frames apart (modifiers held across all). |
+| `blocking` | bool | | `false` | `true` = legacy: Down, sleep `hold_ms`, Up — same frame, PIE frozen meanwhile. |
+| `player_index` | number | | `0` | See Player index. |
 | `route` | string | | `auto` | `auto` \| `game` \| `slate` — see below. |
 
-Down+Up land in the same frame (hold sleeps game thread). Fine for Enhanced Input "Pressed" triggers; for holds use `key_down`/`key_up`.
+Non-blocking (default): Down sent in the call, Up from a core ticker once `hold_frames` AND `hold_seconds` passed. 2+ frames → at least one full world tick sees the key down → Enhanced Input `Pressed`/`Hold`/`Tap`/`Released` triggers fire reliably. Call returns at once: `total_steps`, `steps_sent_now`, `steps_scheduled`, `completed` (false = Up still pending), `hold_frames`, `hold_seconds`, `blocking`. Hold trigger needing 0.5 s → `hold_seconds: 0.6`. Pending steps are dropped on PIE end (no Up sent). Next call can be issued right away; wait out the hold before asserting.
+
+`blocking:true` result has `hold_ms` instead. Same-frame Down+Up can miss `Pressed`/`Hold` triggers — only for code relying on the old behaviour.
 
 ### `pie.key_down` / `pie.key_up`
 
 | Param | Type | Required | Notes |
 |-------|------|----------|-------|
 | `key` | string | ✓ | EKeys name. |
-| `modifiers` | array | | Subset of `Ctrl/Shift/Alt/Cmd`. Game route sends them as separate LeftCtrl/LeftShift/LeftAlt/LeftCommand key events around the key. |
+| `modifiers` | array\|string | | See Modifiers. Game route: separate modifier key events (down before the key on `key_down`, up after it on `key_up`). |
+| `player_index` | number | | Default 0. See Player index. |
 | `route` | string | | `auto` (default) \| `game` \| `slate`. `key_up` auto = route its `key_down` used. |
 
 Routes:
@@ -130,7 +144,29 @@ Routes:
 
 `key_down` doesn't auto-release. **Always pair with `key_up`** — else the key stays held until PIE ends.
 
-A held key can't be driven by `press_key` with a long `hold_ms`: that sleeps the game thread, so PIE doesn't advance and the pawn never moves. Hold = `key_down`, let frames pass, `key_up`.
+Long hold: `press_key` with `hold_seconds` (non-blocking, PIE keeps ticking) or `key_down` → let frames pass → `key_up`. Never `blocking:true` with a long `hold_ms` — that sleeps the game thread, PIE doesn't advance, pawn never moves.
+
+### `pie.key_axis`
+
+Analog 1D key sample as **game input** (`UGameViewportClient::InputAxis` → `APlayerController::InputKey` → legacy axis mappings + Enhanced Input key mappings). No Slate route.
+
+| Param | Type | Required | Default | Notes |
+|-------|------|----------|---------|-------|
+| `key` | string | ✓ | — | Analog EKeys: `MouseX`, `MouseY`, `MouseWheelAxis`, `Gamepad_LeftX`/`LeftY`/`RightX`/`RightY`, `Gamepad_LeftTriggerAxis`/`RightTriggerAxis`. 2D keys (`Mouse2D`, `Gamepad_Left2D`) refused → send X/Y. Digital → error, use `press_key`. |
+| `value` | number | ✓ | — | Sticks −1..1, triggers 0..1, mouse = per-frame delta. |
+| `hold_frames` | number | | `1` | Frames the value is (re-)sent, 1–3600. |
+| `hold_seconds` | number | | `0` | Keep re-sending ≥ this long, 0–60. |
+| `auto_zero` | bool | | `true` | Send 0 after the hold (≥2 frames after first sample). Stick/trigger otherwise stays deflected (last sample sticks). |
+| `modifiers` | array\|string | | `[]` | Held around the samples (down 2 frames before, up 2 after). |
+| `player_index` | number | | `0` | See Player index. |
+
+Value sent in-call, re-sent once per frame while held, then 0. Mouse axes are deltas: held `MouseX` keeps turning every frame (scaled by game sensitivity / IMC modifiers). Result: `key`, `value`, `hold_frames`, `hold_seconds`, `auto_zero`, `route:"game"`, player fields, `total_steps`, `steps_sent_now`, `steps_scheduled`, `completed`. Non-blocking; pending samples dropped on PIE end. Exact look angle → `set_control_rotation`; IA with no key bound → `inject_input_action`.
+
+```
+pie_query({ action: "key_axis", params: { key: "MouseX", value: 5, hold_frames: 30 } })        // turn right ~30 frames
+pie_query({ action: "key_axis", params: { key: "Gamepad_LeftY", value: 1, hold_seconds: 1.5 } }) // stick forward 1.5 s, then 0
+pie_query({ action: "key_axis", params: { key: "Gamepad_RightTriggerAxis", value: 1, auto_zero: false } }) // stays pulled
+```
 
 ### `pie.type_text`
 
@@ -154,9 +190,10 @@ Emits one `FCharacterEvent` per char via `ProcessKeyCharEvent`. Fills text widge
 |-------|------|----------|---------|-------|
 | `x`, `y` | number | ✓ | — | Viewport-local. |
 | `button` | string | | `"left"` | `left` / `right` / `middle` / `thumb` / `thumb2`. |
-| `modifiers` | array | | `[]` | Subset of `Ctrl/Shift/Alt/Cmd`. |
+| `modifiers` | array\|string | | `[]` | See Modifiers. |
+| `player_index` | number | | `0` | Not `widget_click` (Slate = user 0). |
 
-`pie.click` emits `MouseMove → MouseButtonDown → MouseButtonUp` delivered as **game input** (viewport client → player controller). It does **not** reach UMG/Slate widgets — a UMG button won't fire. For game input the button event carries no modifiers; bracket with `key_down`/`key_up` for a modified game click.
+`pie.click` emits `MouseMove → MouseButtonDown → MouseButtonUp` delivered as **game input** (viewport client → player controller). It does **not** reach UMG/Slate widgets — a UMG button won't fire. `modifiers` are sent as modifier key presses around the button (game input has no modifier state on the event).
 
 `pie.widget_click` — same params — routes the Down/Up through `FSlateApplication` against the PIE window, so **UMG/Slate widgets receive OnClicked**. Modifiers are carried natively in the event. Requires a PIE window backed by a native OS window (returns `-32603` otherwise — see Troubleshooting). Use this to drive UMG buttons; use `pie.click` for gameplay input. Result includes `routed: "slate"`.
 
@@ -175,7 +212,8 @@ Emits one `FCharacterEvent` per char via `ProcessKeyCharEvent`. Fills text widge
 | Param | Type | Required | Notes |
 |-------|------|----------|-------|
 | `button` | string | | If omitted, releases whichever button was held by the last `mouse_down`. |
-| `modifiers` | array | | Subset of `Ctrl/Shift/Alt/Cmd`. |
+| `modifiers` | array\|string | | Released after the button — pass the `mouse_down`'s list. |
+| `player_index` | number | | Default 0. |
 
 ### `pie.wheel`
 
@@ -234,6 +272,8 @@ editor_query({ action: "take_screenshot", params: { path: "<TMP>/pie_e.png" } })
 pie_query({ action: "key_down", params: { key: "W" } })
 // wait ~1.5 s via your async harness — do NOT block here from the LLM side
 pie_query({ action: "key_up",   params: { key: "W" } })
+// or, one call: Down now, Up after 1.5 s (non-blocking)
+pie_query({ action: "press_key", params: { key: "W", hold_seconds: 1.5 } })
 ```
 
 ### Right-click context menu at the centre of a 1920×1080 viewport
@@ -267,15 +307,20 @@ pie_query({ action: "press_key", params: { key: "C", modifiers: ["Ctrl"] } })
 ## Troubleshooting
 
 - **PIE-required error** — msg "This action requires Play-In-Editor (PIE) to be running. Start PIE, then retry." (over MCP: `isError` + that message; the `-32011` code / `error.data` are server-side only). PIE inactive → `editor_query({ action: "start_play" })` first; if paused, key events still route but a hidden window may differ; `resume_pie` if previously paused. Pre-gate via `requires_pie` in `shovel_discover`.
-- **Disabled namespace error** — `bEnablePieInput=false` in `ShovelSettings.ini`. Enable in Project Settings → Plugins → Shovel → Modules.
+- **Disabled namespace error** — `bEnablePieInput=false` in `<Project>/Config/DefaultShovel.ini` `[/Script/MonolithCore.MonolithSettings]`. Enable in Project Settings → Plugins → Shovel → Modules.
 - **Key has no effect** — check result `route`. `slate` + no effect → focus is elsewhere; re-issue with `route:"game"` for gameplay bindings (`pie.click` does NOT give Slate focus — it bypasses Slate). `game` + no effect → binding issue: IMC not added on the local player, or action bound to a different key; `pie.inject_input_action` bypasses keys entirely. UMG-only key flows need `route:"slate"` with a focused widget (focus via `ui_query` first).
 - **UMG button doesn't respond to `pie.click`** — by design; `pie.click` is game input only. Use `pie.widget_click` (Slate-routed), or the Python fallbacks above.
 - **`widget_click` returns `-32603` "No native OS window"** — PIE has no real OS window (docked/synthesised PIE). Run PIE in a separate window, or fall back to `run_console_command` / `python.execute_script`.
 - **`widget_click` returns success but the UMG button doesn't react** — GameOnly input mode is capturing the mouse. Show the cursor first: `pc.set_editor_property('show_mouse_cursor', True)` (see `pie.widget_click` note above). This is the #1 widget_click gotcha.
-- **Modifier "sticks" between calls** — `BuildModifiers` supplies state per-event. Held Shift via `key_down` propagates until `key_up`.
+- **Modifier "sticks" between calls** — game route presses real modifier keys: `key_down`/`mouse_down` with `modifiers` leave them down until `key_up`/`mouse_up` gets the same `modifiers`. Slate route is per-event only.
 - **`Unknown mouse button`** — only `left/right/middle/thumb/thumb2`.
 - **Game-side input doesn't fire from `type_text`** — by design. `type_text` is char-only for text widgets. Use `press_key`/`key_down`/`key_up` for game bindings.
-- **`hold_ms × repeats` blocks editor** — clamped (500ms × 32 = 16s max) but freezes feel real. Long sequences: many `press_key` calls w/ default 50ms hold.
+- **`hold_ms × repeats` blocks editor** — only with `blocking:true` (clamped 500ms × 32 = 16s max). Default non-blocking path never sleeps.
+- **Hold/Pressed trigger missed** — `blocking:true` puts Down+Up in one frame. Drop it; raise `hold_frames`/`hold_seconds` past the trigger's hold time.
+- **`completed:false` in result** — normal: the Up (or axis zero / modifier releases) is still scheduled. Wait `hold_seconds` + a few frames before asserting.
+- **`key_axis` stick drifts after call** — `auto_zero:false` or PIE ended mid-hold. Send `value:0`.
+- **`delivery:"player_controller"` + `warning`** — that player has no input device; turn off `bFilterInputByPlatformUser` or assign a device.
+- **`Unknown modifier`** — only ctrl/shift/alt/cmd families (see Modifiers).
 
 ## See also
 

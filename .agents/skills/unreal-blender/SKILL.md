@@ -109,7 +109,7 @@ Check first with `analyze_mesh`; render with `render_preview` before importing i
 - Scripting fallback: `execute_blender_code`; look up names with `bpy_api_lookup` / `describe_node_type` instead of guessing.
 
 ## Gotchas
-- Blender units = meters; UE = cm. FBX preset handles scale (1 m → 100 uu). `analyze_mesh` reports `dimensions_cm`.
+- Blender units = meters; UE = cm. FBX preset handles scale (1 m → 100 uu). With an armature the export bakes cm into the rig (rest pose, pose, location keys) and restores the scene after → root bone scale 1, bones in cm. `analyze_mesh` reports `dimensions_cm`.
 - Blender front = -Y, up = Z. Rigify fit is bounds-based: model standing on ground, facing -Y.
 - Remesh drops UVs (re-unwrapped by default) and multi-material assignment (first material kept on all faces).
 - Quadriflow wants a single manifold shell → auto voxel pre-pass when not watertight / multiple parts.

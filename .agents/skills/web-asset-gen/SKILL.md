@@ -51,6 +51,8 @@ persisted to `<Project>/Config/DefaultShovel.ini`, section `[/Script/MonolithCor
 shovel_discover({ namespace: "asset" })
 ```
 
+While both switches are off the `asset` namespace is hidden — absent from `shovel_discover` and `tools/list`, not an auth/licence error. Turn a switch on, then rediscover.
+
 ---
 
 ## The method
